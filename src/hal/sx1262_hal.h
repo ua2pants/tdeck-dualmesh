@@ -71,7 +71,10 @@ class Sx1262Hal : public IRadioHal {
   int32_t freqErrorHz();         // measured frequency error of the last received packet (Hz)
   // Measured noise floor (dBm) on a frequency; 0 = not measured yet. rounds = number of finished rounds.
   int16_t noiseFloorDbm(uint32_t freq_hz, uint32_t* rounds = nullptr) const;
-  void sampleNoiseIdle();  // only one network: noise sample in RxContinuous (radio task)
+  void sampleNoiseIdle();
+  void stopTimer();
+  // Passive instantaneous RSSI sweep helper (RX only, never TX). Call from radioTask only.
+  int16_t sampleFreqRssiDbm(uint32_t freq_hz);  // only one network: noise sample in RxContinuous (radio task)
   uint16_t deviceErrors();       // GetDeviceErrors (bit 5 = XOSC/TCXO start error)
   void clearDeviceErrors();
   uint16_t syncWordRegister();   // 0x1424 after reset, 0x3444 public LoRa

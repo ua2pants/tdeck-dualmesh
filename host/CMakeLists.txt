@@ -16,3 +16,5 @@ add_executable(test_report tests/test_report.cpp)
 target_link_libraries(test_report diag)
 add_executable(test_i18n tests/test_i18n.cpp ../lib/dualmesh/src/i18n.cpp)
 add_executable(test_family tests/test_family.cpp ../lib/dualmesh/src/family.cpp)
+
+add_executable(test_detector tests/test_detector.cpp ../lib/dualmesh/src/detector_sig.cpp ../lib/dualmesh/src/detector_logic.cpp)

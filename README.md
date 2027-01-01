@@ -1,3 +1,49 @@
+# T-Deck DualMesh (custom)
+
+**This is an unofficial fork of [DualMesh](https://github.com/geekgarage/dualmesh) by GeekGarage (MIT licensed), customized for a LilyGo T-Deck Plus.**
+It is not the official DualMesh project. Please report problems with this fork here, not to the upstream author.
+
+**[Install in your browser (custom flash page)](https://ua2pants.github.io/tdeck-dualmesh/flash/)** ·
+[Release v2.0.0-custom.1](https://github.com/ua2pants/tdeck-dualmesh/releases/tag/v2.0.0-custom.1)
+
+> **Experimental.** This custom firmware compiles and passes the host tests, but it has **not been tested on real hardware yet**.
+
+## What is different in this fork
+
+Based on DualMesh v0.1.13 (commit `da9dd05`).
+
+- **Big-tile UI.** A home screen of six large tiles (Messages, Nodes, Map, Contacts, Settings, More) instead of lists and dropdowns, sized for touch with big thumbs. Menus and pickers use large tiles and full-screen button pages, and the trackball moves tile to tile with a thick highlight.
+- **More page.** Channels, Share Location, GPS & Compass, Tracks, RF Scan and Detector.
+- **RF Scan.** A spectrum view of the 915 MHz band (the LoRa radio steps across 902 to 928 MHz and shows signal strength, with Meshtastic and MeshCore frequencies marked) and a Wi-Fi 2.4 GHz channel view. The mesh pauses while the LoRa scan runs and resumes when you leave the screen.
+- **Detector.** A passive Bluetooth and Wi-Fi scanner for trackers (such as AirTags), body cams, cameras, drones and similar devices, with a warning when something seems to be following you, and logging to the SD card. Hold a card, or press the trackball on it, to open Track.
+- **Track.** Follow one detected device by signal strength, with a hotter/colder meter, an optional beep, marked spots, and a direction estimate worked out from GPS movement (the T-Deck Plus has no compass).
+- **On-device map tile download.** Connect to Wi-Fi and download map tiles for an area straight onto the SD card. The tile source is a setting.
+- **US defaults.** Meshtastic region US and MeshCore preset USA by default.
+- **SOS is unchanged:** hold the trackball for 5 seconds to send SOS on both networks.
+- Settings gains Radios and Device Status tiles.
+
+## Flash it
+
+- **Browser:** open the [custom flash page](https://ua2pants.github.io/tdeck-dualmesh/flash/) in Chrome or Edge on a computer, connect the T-Deck Plus by USB and press *Install custom firmware*. If it is not found, hold the trackball while plugging in USB or while pressing Reset (download mode). Web Serial does not work on iPhone or in most phone browsers.
+- **esptool:** download `dualmesh-tdeck-plus-v2-merged.bin` from the release, put the T-Deck in download mode, then:
+
+```bash
+esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 dualmesh-tdeck-plus-v2-merged.bin
+```
+
+- **Region:** if the SD card already has `/dualmesh/settings.ini` from an earlier DualMesh install, it keeps the old region settings. Set Region to US and the MeshCore preset to USA in Settings, or delete `/dualmesh/settings.ini` before booting.
+- **Updates:** do not use Settings > System > *Update firmware*. It follows the official DualMesh releases and would replace this custom firmware.
+
+## Recovery
+
+To go back to official DualMesh, flash it from the [official DualMesh flash page](https://geekgarage.github.io/dualmesh/flash/). If the T-Deck freezes, hold the trackball, press Reset, and flash again. Messages on the SD card are kept.
+
+See [SIGNATURES.md](SIGNATURES.md) for where the Detector's device identifiers come from.
+
+---
+
+The original DualMesh README follows.
+
 # DualMesh – one handheld, both mesh networks
 
 **English** | [Dansk](README.da.md)

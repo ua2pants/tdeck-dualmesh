@@ -82,6 +82,21 @@ bool RadioScheduler::start() {
 // CAD (fewer symbols) until the plan works or nothing more can be shortened.
 // Always starts from Semtech's symbol count, so a re-plan with new timings
 // can also undo an earlier shortening. Works for any combination of settings.
+void RadioScheduler::pause() {
+  if (st_ == St::Stopped) return;
+  hal_.standby();
+  applied_ = kCfgNone;
+  st_ = St::Stopped;
+}
+
+void RadioScheduler::resume() {
+  if (st_ != St::Stopped || n_groups_ == 0) return;
+  applied_ = kCfgNone;
+  st_ = St::Idle;
+  op_start_us_ = hal_.nowUs();
+  next();
+}
+
 void RadioScheduler::fitPlan() {
   for (size_t g = 0; g < n_groups_; ++g) {
     groups_[g].cad.symbols = phy::defaultCad(groups_[g].rx).symbols;

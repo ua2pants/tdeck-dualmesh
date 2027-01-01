@@ -1,3 +1,4 @@
+# Custom fork: disabled. Upstream's release automation would rebuild and publish official-style releases; custom releases are made by hand.
 # SPDX-License-Identifier: MIT
 # Release: a tag "v<version>" (same as DM_FW_VERSION in src/version.h) builds the firmware,
 # creates a GitHub release with the files from tools/release.py and starts pages.yml, which puts the new
@@ -8,8 +9,6 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch: {}
 
 permissions:

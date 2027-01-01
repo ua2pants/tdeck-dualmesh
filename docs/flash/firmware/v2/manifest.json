@@ -1,0 +1,17 @@
+{
+  "name": "T-Deck DualMesh (custom)",
+  "version": "v2.0.0-custom.1",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "dualmesh-tdeck-plus-v2-merged.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

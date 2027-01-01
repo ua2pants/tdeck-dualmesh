@@ -11,6 +11,8 @@
 #include "geo_text.h"
 #include "i18n.h"
 #include "ui/app_ui.h"
+#include "net/detector_mgr.h"
+#include "net/rf_scanner.h"
 #include "ui/contact_colors.h"
 #include "ui/lv/lv_port.h"
 #include "util/wall_clock.h"
@@ -28,12 +30,15 @@ namespace {
 
 constexpr int kW = 320;
 constexpr int kTabH = 22;
+constexpr int kHomeBtnW = 26;
 constexpr int kBattW = 40;  // the battery icon at the right end of the tab bar
 constexpr int kScrollStepPx = 20;  // one trackball "line" in the chat
 constexpr int kMaxMsgs = 60;       // messages built as objects (the rest: older)
-constexpr int kCRows = 8, kCRowH = 20;  // visible contact rows (reused on scroll)
+constexpr int kIRows = 5, kIRowH = 38;  // large 2-line combined inbox rows (5 per screen)
+constexpr int kCRows = 5, kCRowH = 38;  // large 2-line contact/node rows (5 per screen)
 constexpr int kKRows = 8, kKRowH = 19;  // visible channel rows
-constexpr int kSRows = 7, kSRowH = 18;  // visible rows in Settings (14 px font)
+constexpr int kSRows = 4, kSRowH = 30;  // enlarged thumb-friendly Settings rows
+constexpr int kPRowH = 18;              // subscreen panel rows
 constexpr int kPTitleH = 18;             // the subscreen's title bar
 
 lv_color_t c565(uint16_t v) {
@@ -80,7 +85,28 @@ uint32_t fnv(uint32_t h, const void* p, size_t n) {
 struct AppUi::LvChat {
   lv_obj_t* scr = nullptr;
   lv_obj_t* tabs = nullptr;
+  lv_obj_t* home_btn = nullptr;
   lv_obj_t* tab[4] = {};
+  HomeScreen home;
+  TileGridScreen grid;
+  BigPickerScreen picker;
+  MoreScreen more;
+  GpsCompassScreen gps_comp;
+  RadiosScreen radios;
+  DeviceStatusScreen dev_stat;
+  RfScanScreen rf_scan;
+  DetectorScreen detector;
+  DetectorDetailScreen det_detail;
+  TrackScreen track;
+  // Combined Messages Inbox (large 2-line rows)
+  lv_obj_t* ilist = nullptr;
+  lv_obj_t* irow[kIRows] = {};
+  lv_obj_t* itag[kIRows] = {};
+  lv_obj_t* iname[kIRows] = {};
+  lv_obj_t* ibadge[kIRows] = {};
+  lv_obj_t* iprev[kIRows] = {};
+  lv_obj_t* iempty = nullptr;
+  int itop = 0;
   lv_obj_t* title = nullptr;
   lv_obj_t* list = nullptr;
   lv_obj_t* varbar = nullptr;
@@ -188,6 +214,14 @@ void AppUi::lvBuildChat() {
   lv_obj_set_size(c->tabs, kW, kTabH);
   lv_obj_set_style_bg_color(c->tabs, c565(color::Cyan), 0);
   lv_obj_set_flex_flow(c->tabs, LV_FLEX_FLOW_ROW);
+  c->home_btn = lv_label_create(c->tabs);
+  lv_obj_set_size(c->home_btn, kHomeBtnW, kTabH);
+  lv_obj_set_style_text_align(c->home_btn, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_color(c->home_btn, lv_color_black(), 0);
+  lv_obj_set_style_text_font(c->home_btn, &dm_font_14, 0);
+  lv_obj_set_style_bg_color(c->home_btn, lv_color_hex(0x0284C7), 0);
+  lv_obj_set_style_bg_opa(c->home_btn, LV_OPA_30, 0);
+  lv_label_set_text(c->home_btn, LV_SYMBOL_HOME);
   for (int i = 0; i < AppUi::kTabs; ++i) {
     lv_obj_t* t = lv_label_create(c->tabs);
     lv_obj_set_flex_grow(t, 1);
@@ -249,36 +283,92 @@ void AppUi::lvBuildChat() {
   lv_obj_set_scroll_dir(c->list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(c->list, LV_SCROLLBAR_MODE_AUTO);
 
-  // Contacts (hidden when Chat is shown).
+  // Combined Messages Inbox (large 2-line 38px rows, 5 per screen).
+  c->ilist = lv_obj_create(c->scr);
+  noStyle(c->ilist);
+  lv_obj_set_width(c->ilist, kW);
+  lv_obj_set_flex_grow(c->ilist, 1);
+  lv_obj_set_style_bg_color(c->ilist, lv_color_hex(0x0D131C), 0);
+  lv_obj_set_style_pad_all(c->ilist, 3, 0);
+  lv_obj_set_style_pad_row(c->ilist, 3, 0);
+  lv_obj_set_flex_flow(c->ilist, LV_FLEX_FLOW_COLUMN);
+  for (int r = 0; r < kIRows; ++r) {
+    lv_obj_t* row = lv_obj_create(c->ilist);
+    noStyle(row);
+    lv_obj_set_size(row, kW - 6, kIRowH - 3);
+    lv_obj_set_style_radius(row, 7, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x182330), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x2B3B4E), 0);
+    c->itag[r] = lv_label_create(row);
+    lv_obj_set_pos(c->itag[r], 6, 4);
+    lv_obj_set_style_text_font(c->itag[r], &dm_font_12, 0);
+    lv_obj_set_style_radius(c->itag[r], 4, 0);
+    lv_obj_set_style_pad_hor(c->itag[r], 4, 0);
+    c->iname[r] = lv_label_create(row);
+    lv_obj_set_pos(c->iname[r], 38, 2);
+    lv_obj_set_width(c->iname[r], 232);
+    lv_label_set_long_mode(c->iname[r], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(c->iname[r], &dm_font_14, 0);
+    c->ibadge[r] = lv_label_create(row);
+    lv_obj_align(c->ibadge[r], LV_ALIGN_TOP_RIGHT, -6, 3);
+    lv_obj_set_style_text_font(c->ibadge[r], &dm_font_12, 0);
+    lv_obj_set_style_radius(c->ibadge[r], 6, 0);
+    lv_obj_set_style_pad_hor(c->ibadge[r], 5, 0);
+    c->iprev[r] = lv_label_create(row);
+    lv_obj_set_pos(c->iprev[r], 6, 19);
+    lv_obj_set_width(c->iprev[r], 300);
+    lv_label_set_long_mode(c->iprev[r], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(c->iprev[r], &dm_font_12, 0);
+    c->irow[r] = row;
+  }
+  c->iempty = lv_label_create(c->ilist);
+  lv_obj_set_width(c->iempty, LV_PCT(100));
+  lv_obj_set_style_text_color(c->iempty, c565(color::Gray), 0);
+  lv_obj_set_style_text_align(c->iempty, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_top(c->iempty, 36, 0);
+  setText(c->iempty, "No conversations yet.");
+  lv_obj_add_flag(c->ilist, LV_OBJ_FLAG_HIDDEN);
+
+  // Contacts / Nodes (large 2-line 38px rows, 5 per screen).
   c->clist = lv_obj_create(c->scr);
   noStyle(c->clist);
   lv_obj_set_width(c->clist, kW);
   lv_obj_set_flex_grow(c->clist, 1);
-  lv_obj_set_style_bg_color(c->clist, lv_color_black(), 0);
-  lv_obj_set_style_pad_ver(c->clist, 3, 0);
+  lv_obj_set_style_bg_color(c->clist, lv_color_hex(0x0D131C), 0);
+  lv_obj_set_style_pad_all(c->clist, 3, 0);
+  lv_obj_set_style_pad_row(c->clist, 3, 0);
   lv_obj_set_flex_flow(c->clist, LV_FLEX_FLOW_COLUMN);
   for (int r = 0; r < kCRows; ++r) {
     lv_obj_t* row = lv_obj_create(c->clist);
     noStyle(row);
-    lv_obj_set_size(row, kW, kCRowH);
-    lv_obj_set_style_pad_hor(row, 5, 0);
-    lv_obj_set_style_pad_column(row, 4, 0);
-    lv_obj_set_style_bg_color(row, c565(color::Select), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    c->cbadge[r] = lv_label_create(row);
-    lv_obj_set_width(c->cbadge[r], 22);
-    lv_obj_set_style_text_font(c->cbadge[r], &dm_font_12, 0);
-    c->cname[r] = lv_label_create(row);
-    lv_obj_set_flex_grow(c->cname[r], 1);
-    lv_label_set_long_mode(c->cname[r], LV_LABEL_LONG_DOT);
+    lv_obj_set_size(row, kW - 6, kCRowH - 3);
+    lv_obj_set_style_radius(row, 7, 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x182330), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x2B3B4E), 0);
     c->ctag[r] = lv_label_create(row);
+    lv_obj_set_pos(c->ctag[r], 6, 4);
     lv_obj_set_style_text_font(c->ctag[r], &dm_font_12, 0);
-    lv_obj_set_style_pad_right(c->ctag[r], 4, 0);
+    lv_obj_set_style_radius(c->ctag[r], 4, 0);
+    lv_obj_set_style_pad_hor(c->ctag[r], 4, 0);
+    c->cname[r] = lv_label_create(row);
+    lv_obj_set_pos(c->cname[r], 38, 2);
+    lv_obj_set_width(c->cname[r], 232);
+    lv_label_set_long_mode(c->cname[r], LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(c->cname[r], &dm_font_14, 0);
+    c->cbadge[r] = lv_label_create(row);
+    lv_obj_align(c->cbadge[r], LV_ALIGN_TOP_RIGHT, -6, 3);
+    lv_obj_set_style_text_font(c->cbadge[r], &dm_font_12, 0);
+    lv_obj_set_style_radius(c->cbadge[r], 6, 0);
+    lv_obj_set_style_pad_hor(c->cbadge[r], 5, 0);
     c->cinfo[r] = lv_label_create(row);
+    lv_obj_set_pos(c->cinfo[r], 6, 19);
+    lv_obj_set_width(c->cinfo[r], 300);
+    lv_label_set_long_mode(c->cinfo[r], LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(c->cinfo[r], &dm_font_12, 0);
-    lv_obj_set_style_text_align(c->cinfo[r], LV_TEXT_ALIGN_RIGHT, 0);
     c->crow[r] = row;
   }
   c->cempty = lv_label_create(c->clist);
@@ -388,7 +478,7 @@ void AppUi::lvBuildChat() {
     lv_obj_set_style_text_font(l, &dm_font_14, 0);
     lv_obj_set_style_radius(l, 6, 0);
     lv_obj_set_style_border_width(l, 1, 0);
-    lv_obj_set_style_pad_ver(l, 1, 0);  // the button (about 20 px) must fit in the row
+    lv_obj_set_style_pad_ver(l, 5, 0);  // larger thumb-friendly Save/Cancel buttons
     lv_obj_set_style_bg_color(l, c565(color::Select), 0);
     setText(l, b == 0 ? "Save" : "Cancel");
     c->sbtn[b] = l;
@@ -433,13 +523,13 @@ void AppUi::lvBuildChat() {
   lv_label_set_long_mode(c->pstat2, LV_LABEL_LONG_DOT);
   c->plist = lv_obj_create(c->pp);  // fixed height, so the note and help stay in the same place
   noStyle(c->plist);
-  lv_obj_set_size(c->plist, kW, AppUi::kPanelRows * kSRowH);
+  lv_obj_set_size(c->plist, kW, AppUi::kPanelRows * kPRowH);
   lv_obj_set_style_bg_opa(c->plist, LV_OPA_TRANSP, 0);
   lv_obj_set_flex_flow(c->plist, LV_FLEX_FLOW_COLUMN);
   for (int r = 0; r < AppUi::kPanelRows; ++r) {
     lv_obj_t* row = lv_obj_create(c->plist);
     noStyle(row);
-    lv_obj_set_size(row, kW, kSRowH);
+    lv_obj_set_size(row, kW, kPRowH);
     lv_obj_set_style_pad_hor(row, 5, 0);
     lv_obj_set_style_pad_column(row, 6, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
@@ -732,6 +822,33 @@ void AppUi::lvBuildChat() {
     c->mitem[i] = l;
   }
   lv_obj_add_flag(c->menu, LV_OBJ_FLAG_HIDDEN);
+  // Full-screen Home Screen, Big-Tile Grid, and Big-Button Picker overlays (ignore flex layout).
+  c->home.build(c->scr);
+  lv_obj_add_flag(c->home.root(), LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_add_flag(c->home.root(), LV_OBJ_FLAG_HIDDEN);
+
+  c->grid.build(c->scr);
+  lv_obj_add_flag(c->grid.root(), LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_add_flag(c->grid.root(), LV_OBJ_FLAG_HIDDEN);
+
+  c->picker.build(c->scr);
+  lv_obj_add_flag(c->picker.root(), LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_add_flag(c->picker.root(), LV_OBJ_FLAG_HIDDEN);
+
+  auto regV2 = [&](lv_obj_t* r) {
+    if (!r) return;
+    lv_obj_add_flag(r, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+  };
+  c->more.build(c->scr);       regV2(c->more.root());
+  c->gps_comp.build(c->scr);   regV2(c->gps_comp.root());
+  c->radios.build(c->scr);     regV2(c->radios.root());
+  c->dev_stat.build(c->scr);   regV2(c->dev_stat.root());
+  c->rf_scan.build(c->scr);    regV2(c->rf_scan.root());
+  c->detector.build(c->scr);   regV2(c->detector.root());
+  c->det_detail.build(c->scr); regV2(c->det_detail.root());
+  c->track.build(c->scr);      regV2(c->track.root());
+
 }
 
 void AppUi::lvDrawMenu() {
@@ -1145,6 +1262,145 @@ void AppUi::lvDrawChat(bool force) {
   }
 
   // Title / short message.
+  const bool pnl = lv_panel_;
+  const bool show_picker = !pnl && picker_kind_ != PickNone;
+  const bool show_grid = !pnl && !show_picker &&
+                         (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid ||
+                          (scr_ == ScrSettings && settings_grid_));
+  const bool show_home = !pnl && !show_picker && !show_grid && scr_ == ScrHome;
+  const bool show_more = !pnl && !show_picker && !show_grid && scr_ == ScrMore;
+  const bool show_gps  = !pnl && !show_picker && !show_grid && scr_ == ScrGpsCompass;
+  const bool show_rad  = !pnl && !show_picker && !show_grid && scr_ == ScrRadios;
+  const bool show_dev  = !pnl && !show_picker && !show_grid && scr_ == ScrDeviceStatus;
+  const bool show_rf   = !pnl && !show_picker && !show_grid && scr_ == ScrRfScan;
+  const bool show_det  = !pnl && !show_picker && !show_grid && scr_ == ScrDetector;
+  const bool show_dd   = !pnl && !show_picker && !show_grid && scr_ == ScrDetectorDetail;
+  const bool show_trk  = !pnl && !show_picker && !show_grid && scr_ == ScrTrack;
+
+  auto setVis = [](lv_obj_t* o, bool on) {
+    if (!o) return;
+    if (on) { lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(o); }
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  };
+  setVis(c->home.root(), show_home);
+  setVis(c->grid.root(), show_grid);
+  setVis(c->picker.root(), show_picker);
+  setVis(c->more.root(), show_more);
+  setVis(c->gps_comp.root(), show_gps);
+  setVis(c->radios.root(), show_rad);
+  setVis(c->dev_stat.root(), show_dev);
+  setVis(c->rf_scan.root(), show_rf);
+  setVis(c->detector.root(), show_det);
+  setVis(c->det_detail.root(), show_dd);
+  setVis(c->track.root(), show_trk);
+
+  if (show_more) { c->more.setSelected(more_sel_); if (force) lv_obj_invalidate(c->scr); return; }
+  if (show_gps) {
+    GpsCompassState gs{};
+    if (v2_.get_gps) v2_.get_gps(gs);
+    c->gps_comp.update(gs);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_rad) {
+    RadiosState rs{};
+    if (v2_.get_radios) v2_.get_radios(rs);
+    rs.selected = radios_sel_;
+    c->radios.update(rs);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_dev) {
+    DeviceStatusState ds{};
+    if (v2_.get_dev_status) v2_.get_dev_status(ds);
+    c->dev_stat.update(ds);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_rf) {
+    RfScanUiState rs{};
+    rs.tab = rf_tab_;
+    rs.focused_btn = rf_btn_sel_;
+    if (v2_.rf_scan) {
+      rs.paused = v2_.rf_scan->paused();
+      rs.mt_freq_hz = v2_.rf_scan->mtFreqHz();
+      rs.mc_freq_hz = v2_.rf_scan->mcFreqHz();
+      static int8_t spec_copy[RfScanner::kBins];
+      for (int i = 0; i < RfScanner::kBins; ++i) spec_copy[i] = v2_.rf_scan->spectrumBin(i);
+      rs.spec_bins = spec_copy;
+      rs.n_bins = RfScanner::kBins;
+      rs.wf_ctx = v2_.rf_scan;
+      rs.wf_at = [](int row, int bin, void* ctx) -> int8_t {
+        return static_cast<RfScanner*>(ctx)->waterfallCell(row, bin);
+      };
+      for (int i = 0; i < 13; ++i) rs.wifi_cnt[i] = v2_.rf_scan->wifiChCount(i + 1);
+      rs.wifi_total = v2_.rf_scan->wifiTotal();
+    }
+    c->rf_scan.update(rs);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_det) {
+    DetectorUiState ds;
+    buildDetectorUi(ds);
+    c->detector.update(ds);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_dd) {
+    DetectorDetailState ds;
+    buildDetectorDetail(ds);
+    c->det_detail.update(ds);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_trk) {
+    TrackUiState ts;
+    buildTrackUi(ts);
+    c->track.update(ts);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+
+  if (show_picker) {
+    BigPickerState ps;
+    buildPickerState(ps);
+    c->picker.update(ps);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_grid) {
+    TileGridState gs;
+    if (map_grid_open_) buildMapGrid(gs);
+    else if (scr_ == ScrTileDl && tile_dl_) tile_dl_->buildGrid(gs, grid_sel_);
+    else if (scr_ == ScrTracksGrid) buildTracksGrid(gs);
+    else buildSettingsGrid(gs);
+    c->grid.update(gs);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_home) {
+    HomeState hs;
+    HomeInfo hi;
+    if (home_info_fn_) home_info_fn_(hi);
+    snprintf(hs.node_name, sizeof(hs.node_name), "%s", hi.node_name[0] ? hi.node_name : "DualMesh");
+    wallclock::formatHm(wallclock::now(), hs.time_str, sizeof(hs.time_str));
+    hs.batt_pct = batt_pct_;
+    hs.gps_enabled = hi.gps_enabled;
+    hs.gps_fix = hi.gps_fix;
+    hs.gps_sats = hi.gps_sats;
+    hs.mt_active = hi.mt_active;
+    hs.mc_active = hi.mc_active;
+    hs.mt_unread = store_ ? (store_->unreadPrefix("mtc_") + store_->unreadPrefix("mtd_")) : 0;
+    hs.mc_unread = store_ ? (store_->unreadPrefix("mcc_") + store_->unreadPrefix("mcd_")) : 0;
+    hs.sos_active = sos;
+    hs.selected = home_sel_;
+    c->home.update(hs);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+
+  const bool inbox = scr_ == ScrInbox;
   const bool contacts = scr_ == ScrContacts;
   const bool chans = scr_ == ScrChannels && chan_;
   if (contacts && millis() - last_contacts_ms_ > 5000) refreshContacts();
@@ -1164,12 +1420,20 @@ void AppUi::lvDrawChat(bool force) {
       setText(c->title, note_);
     }
     lv_obj_set_style_text_color(c->title, c565(color::Yellow), 0);
+  } else if (inbox) {
+    char t[48];
+    const uint32_t u = store_ ? store_->totalUnread() : 0;
+    if (u) snprintf(t, sizeof(t), "Messages (MT + MC)  [%lu unread]", (unsigned long)u);
+    else snprintf(t, sizeof(t), "Messages (MT + MC)");
+    setText(c->title, t);
+    lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
   } else if (contacts) {
-    char t[40];
+    char t[44];
+    const char* hdr = contacts_nodes_mode_ ? "Nodes" : "Contacts";
     if (mt_ && mt_->count())
-      snprintf(t, sizeof(t), "Contacts (%d MeshCore, %d Meshtastic)", n_contacts_, mt_->count());
+      snprintf(t, sizeof(t), "%s (%d MC, %d MT)", hdr, n_contacts_, mt_->count());
     else
-      snprintf(t, sizeof(t), "Contacts (%d)", n_contacts_);
+      snprintf(t, sizeof(t), "%s (%d)", hdr, n_contacts_);
     setText(c->title, t);
     lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
   } else {
@@ -1189,10 +1453,10 @@ void AppUi::lvDrawChat(bool force) {
     if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
   };
-  const bool pnl = lv_panel_;  // subscreen/Status/SOS replaces the lists and the input
   const bool sets = !pnl && scr_ == ScrSettings && menu_;
   const bool mapv = !pnl && scr_ == ScrMap;
-  show(c->list, !pnl && !contacts && !chans && !sets && !mapv);
+  show(c->list, !pnl && !inbox && !contacts && !chans && !sets && !mapv);
+  show(c->ilist, !pnl && inbox);
   show(c->clist, !pnl && contacts);
   show(c->klist, !pnl && chans);
   show(c->kdetail, !pnl && chans);
@@ -1200,9 +1464,10 @@ void AppUi::lvDrawChat(bool force) {
   show(c->pp, pnl);
   show(c->mp, mapv);
   show(c->title, !sets && !pnl && !mapv);
-  show(c->inrow, !sets && !pnl && !mapv);
+  show(c->inrow, !sets && !pnl && !mapv && !inbox && !contacts);
   if (pnl) lvDrawPanel();
   else if (mapv) lvDrawMap();
+  else if (inbox) lvDrawInbox();
   else if (contacts) lvDrawContacts();
   else if (chans) lvDrawChannels(kv);
   else if (sets) lvDrawSettings();
@@ -1262,6 +1527,62 @@ void AppUi::lvDrawMsgs(bool force) {
 }
 
 // The contact list: the visible rows are filled with the contacts from `ctop` (the selection is kept visible).
+void AppUi::lvDrawInbox() {
+  LvChat* c = lvc_;
+  refreshInbox();
+  if (inbox_sel_ < c->itop) c->itop = inbox_sel_;
+  if (inbox_sel_ >= c->itop + kIRows) c->itop = inbox_sel_ - kIRows + 1;
+  if (c->itop > n_inbox_ - kIRows) c->itop = n_inbox_ > kIRows ? n_inbox_ - kIRows : 0;
+  if (c->itop < 0) c->itop = 0;
+  if (n_inbox_ == 0) lv_obj_clear_flag(c->iempty, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(c->iempty, LV_OBJ_FLAG_HIDDEN);
+
+  for (int r = 0; r < kIRows; ++r) {
+    const int i = c->itop + r;
+    if (i >= n_inbox_) {
+      lv_obj_add_flag(c->irow[r], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_clear_flag(c->irow[r], LV_OBJ_FLAG_HIDDEN);
+    const InboxItem& it = inbox_[i];
+    const bool sel = (i == inbox_sel_) && !tab_focus_;
+    setRaw(c->itag[r], it.is_mc ? "MC" : "MT");
+    lv_obj_set_style_bg_color(c->itag[r], lv_color_hex(it.is_mc ? 0x0C4A6E : 0x14532D), 0);
+    lv_obj_set_style_bg_opa(c->itag[r], LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(c->itag[r], c565(netColor(it.is_mc)), 0);
+
+    setRaw(c->iname[r], it.name);
+    setRaw(c->iprev[r], it.preview);
+    char ub[8] = "";
+    if (it.unread > 0) snprintf(ub, sizeof(ub), "%lu", (unsigned long)(it.unread > 99 ? 99 : it.unread));
+    setRaw(c->ibadge[r], ub);
+    if (it.unread > 0) {
+      lv_obj_set_style_bg_color(c->ibadge[r], lv_color_hex(0xFACC15), 0);
+      lv_obj_set_style_bg_opa(c->ibadge[r], LV_OPA_COVER, 0);
+      lv_obj_set_style_text_color(c->ibadge[r], lv_color_black(), 0);
+    } else {
+      lv_obj_set_style_bg_opa(c->ibadge[r], LV_OPA_TRANSP, 0);
+    }
+
+    lv_obj_set_style_bg_color(c->irow[r], lv_color_hex(sel ? 0x223449 : 0x182330), 0);
+    lv_obj_set_style_border_color(c->irow[r], lv_color_hex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
+    lv_obj_set_style_border_width(c->irow[r], sel ? 2 : 1, 0);
+    lv_obj_set_style_text_color(c->iname[r], lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(c->iprev[r], lv_color_hex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
+  }
+}
+
+void AppUi::lvScrollInbox(int dir) {
+  if (!lvc_) return;
+  int t = lvc_->itop + dir;
+  const int max_top = n_inbox_ > kIRows ? n_inbox_ - kIRows : 0;
+  if (t < 0) t = 0;
+  if (t > max_top) t = max_top;
+  lvc_->itop = t;
+  if (inbox_sel_ < t) inbox_sel_ = t;
+  if (inbox_sel_ >= t + kIRows) inbox_sel_ = t + kIRows - 1;
+}
+
 void AppUi::lvDrawContacts() {
   LvChat* c = lvc_;
   const int rows = contactRows();
@@ -1315,11 +1636,21 @@ void AppUi::lvDrawContacts() {
     // Meshtastic green); idea from a contributor's fork, 12 Dec 2026.
     const bool mc = i < n_contacts_;
     setRaw(c->ctag[r], mc ? "MC" : "MT");
-    lv_obj_set_style_text_color(c->ctag[r], sel ? lv_color_black() : c565(netColor(mc)), 0);
-    lv_obj_set_style_bg_opa(c->crow[r], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(c->cname[r], sel ? lv_color_black() : c565(ncol), 0);
-    lv_obj_set_style_text_color(c->cinfo[r], sel ? lv_color_black() : c565(color::Gray), 0);
-    lv_obj_set_style_text_color(c->cbadge[r], sel ? lv_color_black() : c565(color::Yellow), 0);
+    lv_obj_set_style_bg_color(c->ctag[r], lv_color_hex(mc ? 0x0C4A6E : 0x14532D), 0);
+    lv_obj_set_style_bg_opa(c->ctag[r], LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(c->ctag[r], c565(netColor(mc)), 0);
+    lv_obj_set_style_bg_color(c->crow[r], lv_color_hex(sel ? 0x223449 : 0x182330), 0);
+    lv_obj_set_style_border_color(c->crow[r], lv_color_hex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
+    lv_obj_set_style_border_width(c->crow[r], sel ? 2 : 1, 0);
+    lv_obj_set_style_text_color(c->cname[r], lv_color_hex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(c->cinfo[r], lv_color_hex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
+    if (u) {
+      lv_obj_set_style_bg_color(c->cbadge[r], lv_color_hex(0xFACC15), 0);
+      lv_obj_set_style_bg_opa(c->cbadge[r], LV_OPA_COVER, 0);
+      lv_obj_set_style_text_color(c->cbadge[r], lv_color_black(), 0);
+    } else {
+      lv_obj_set_style_bg_opa(c->cbadge[r], LV_OPA_TRANSP, 0);
+    }
   }
 }
 
@@ -1861,6 +2192,62 @@ void AppUi::lvDrawBottom() {
 bool AppUi::lvTap(int x, int y) {
   LvChat* c = lvc_;
   if (!c) return false;
+  if (!lv_panel_ && picker_kind_ != PickNone) {
+    const int hit = c->picker.hitTest(x, y);
+    if (hit >= 0) handlePickerTap(hit);
+    return true;
+  }
+  if (!lv_panel_ && (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_))) {
+    const int hit = c->grid.hitTest(x, y);
+    if (hit >= 0) handleGridTap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrHome) {
+    const int hit = c->home.hitTest(x, y);
+    if (hit == -2) openStatus();
+    else if (hit >= 0) openHomeTile(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrMore) {
+    const int hit = c->more.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrGpsCompass) {
+    const int hit = c->gps_comp.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrRadios) {
+    const int hit = c->radios.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrDeviceStatus) {
+    const int hit = c->dev_stat.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrRfScan) {
+    const int hit = c->rf_scan.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrDetector) {
+    const int hit = c->detector.hitTest(x, y, det_chip_scroll_);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrDetectorDetail) {
+    const int hit = c->det_detail.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrTrack) {
+    const int hit = c->track.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
   if (menu_open_) {  // the gear menu catches taps; on the tabs it closes, and the tab changes
     if (y >= kTabH) return lvMenuTap(x, y);
     menuClose();
@@ -1870,8 +2257,12 @@ bool AppUi::lvTap(int x, int y) {
     openStatus();
     return true;
   }
+  if (y < kTabH && x < kHomeBtnW) {
+    goHome();
+    return true;
+  }
   if (y < kTabH) {  // the tabs: equally wide fields; tap = into the tab's list
-    const int i = x * kTabs / (kW - kBattW);
+    const int i = (x - kHomeBtnW) * kTabs / (kW - kBattW - kHomeBtnW);
     const Screen s = Screen(kFirstTab + (i < 0 ? 0 : i >= kTabs ? kTabs - 1 : i));
     tab_focus_ = false;
     if (s != scr_) switchTo(s);  // also from the chat: back to the list (the draft is saved)
@@ -1958,6 +2349,7 @@ bool AppUi::lvTap(int x, int y) {
       lv_obj_get_coords(c->srow[r], &a);
       if (y >= a.y1 && y <= a.y2) {
         menu_->tapRow(r);
+        if (menu_->selectedIsEnum()) openPicker(PickSettingsEnum);
         dirty_ = true;
         return true;
       }
@@ -1981,6 +2373,23 @@ bool AppUi::lvTap(int x, int y) {
         return true;
       }
     }
+  }
+  if (scr_ == ScrInbox) {
+    for (int r = 0; r < kIRows; ++r) {
+      if (lv_obj_has_flag(c->irow[r], LV_OBJ_FLAG_HIDDEN)) continue;
+      lv_area_t a;
+      lv_obj_get_coords(c->irow[r], &a);
+      if (y >= a.y1 && y <= a.y2) {
+        const int i = c->itop + r;
+        if (i < n_inbox_) {
+          inbox_sel_ = i;
+          openInboxItem(i);
+        }
+        dirty_ = true;
+        return true;
+      }
+    }
+    return true;
   }
   if (scr_ == ScrContacts && !typing_) {  // tap = select; tap on the selected one = write a DM
     for (int r = 0; r < kCRows; ++r) {

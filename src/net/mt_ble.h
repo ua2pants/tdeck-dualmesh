@@ -20,7 +20,8 @@ class MtBle {
   size_t poll(uint8_t* dest);
   // There is something new in FromRadio: notify FromNum.
   void notify();
-  void loop();  // restart advertising after a disconnect
+  void loop();
+  void setPaused(bool pause);  // restart advertising after a disconnect
 
  private:
   bool started_ = false;

@@ -143,6 +143,16 @@ void MtBle::notify() {
   if (g_connected) g_from_num->notify();
 }
 
+void MtBle::setPaused(bool pause) {
+  if (!started_ || !g_server) return;
+  if (pause) {
+    g_adv_restart = 0;
+    g_server->getAdvertising()->stop();
+  } else if (!g_connected) {
+    g_server->getAdvertising()->start();
+  }
+}
+
 void MtBle::loop() {
   static bool was = false;  // changes are logged here (loop), not in the Bluetooth task
   if (started_ && g_connected != was) {

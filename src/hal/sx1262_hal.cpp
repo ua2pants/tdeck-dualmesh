@@ -332,6 +332,27 @@ void Sx1262Hal::setTxPower(int8_t dbm) {
   cmd(op::SetTxParams, a, 2);
 }
 
+void Sx1262Hal::stopTimer() {
+  if (timer_) esp_timer_stop(timer_);
+}
+
+int16_t Sx1262Hal::sampleFreqRssiDbm(uint32_t freq_hz) {
+  uint8_t sb = 0x01;  // STDBY_XOSC
+  cmd(op::SetStandby, &sb, 1);
+  const uint32_t f = uint32_t((uint64_t(freq_hz) << 25) / 32000000ull);
+  const uint8_t fr[4] = {uint8_t(f >> 24), uint8_t(f >> 16), uint8_t(f >> 8), uint8_t(f)};
+  cmd(op::SetRfFreq, fr, 4);
+  const uint8_t rx[3] = {0xFF, 0xFF, 0xFF};  // continuous RX (never TX)
+  cmd(op::SetRx, rx, 3);
+  rx_mode_ = true;
+  esp_rom_delay_us(260);
+  uint8_t r1 = 220, r2 = 220;
+  cmdRead(op::GetRssiInst, &r1, 1);
+  esp_rom_delay_us(40);
+  cmdRead(op::GetRssiInst, &r2, 1);
+  return -int16_t(int(r1) + int(r2)) / 4;
+}
+
 void Sx1262Hal::standby() {
   const uint8_t a = 0x01;
   cmd(op::SetStandby, &a, 1);

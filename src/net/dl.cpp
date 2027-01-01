@@ -120,7 +120,7 @@ void task(void*) {
   // tx must also hold GitHub's redirects with long, signed addresses.
   cfg.buffer_size = 8192;
   cfg.buffer_size_tx = 4352;
-  cfg.user_agent = "DualMesh/" DM_FW_VERSION;
+  cfg.user_agent = "DualMesh-TDeck/" DM_FW_VERSION " (+https://github.com/geekgarage/dualmesh)";
   cfg.disable_auto_redirect = true;  // we follow them ourselves (open/read does not do it automatically)
   esp_http_client_handle_t c = buf ? esp_http_client_init(&cfg) : nullptr;
   int status = 0;

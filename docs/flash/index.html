@@ -1,172 +1,146 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- The flash page: installs DualMesh on a T-Deck Plus from the browser (ESP Web Tools, Apache-2.0).
-     The firmware (firmware/manifest.json + .bin) is added by .github/workflows/release.yml and pages.yml. -->
+<!-- T-Deck DualMesh (custom) flash page. Based on the layout of DualMesh's flash page
+     (https://github.com/geekgarage/dualmesh, MIT). Installer: ESP Web Tools (Apache-2.0). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DualMesh – install</title>
+<title>T-Deck DualMesh (custom) – install</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
   :root {
     --bg: #0f1214; --panel: #171b1e; --line: #2a3035; --text: #e6e8ea; --dim: #9aa3ab;
-    --accent: #3ddc84; --warn: #f2c14e; --bad: #ff6b6b; --link: #9cc8ff;
+    --accent: #3ddc84; --warn: #f2c14e; --link: #9cc8ff;
     --mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 820px; margin: 0 auto; padding: 32px 20px 64px; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  h1 { font-size: 26px; margin: 0 0 4px; }
+         font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 30px; margin: 0 0 4px; }
   h1 span { color: var(--accent); }
-  .lead { color: var(--dim); margin: 0 0 28px; max-width: 70ch; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  .lead { color: var(--dim); margin: 0 0 22px; max-width: 70ch; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
             padding: 20px 22px; margin-bottom: 18px; }
-  h2 { font-size: 16px; margin: 0 0 12px; }
-  p, li { margin: 6px 0; }
-  ol, ul { padding-left: 22px; margin: 6px 0; }
-  .note { color: var(--dim); font-size: 13.5px; }
+  h2 { font-size: 19px; margin: 0 0 12px; }
+  p, li { margin: 8px 0; }
+  ol, ul { padding-left: 24px; margin: 6px 0; }
+  .note { color: var(--dim); font-size: 15px; }
   .warn { color: var(--warn); }
-  .ver { font-family: var(--mono); font-size: 13px; color: var(--dim); }
+  .banner { border: 2px solid var(--warn); background: #2a2412; color: #ffe6a3;
+            border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; font-weight: 600; }
+  .ver { font-family: var(--mono); font-size: 14px; color: var(--dim); }
   a { color: var(--link); }
-  code { font-family: var(--mono); font-size: 13px; }
-  button { font: inherit; border: 1px solid var(--line); background: #222a30; color: var(--text);
-           padding: 4px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; }
-  button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-  .install { margin: 14px 0 6px; }
+  code, pre { font-family: var(--mono); font-size: 14px; }
+  pre { background: #0b0d0f; border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+        overflow-x: auto; }
+  .install { margin: 18px 0 8px; }
   esp-web-install-button button[slot=activate] {
-    font: inherit; font-weight: 600; background: var(--accent); color: #062b16; border: 0;
-    padding: 10px 18px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+    font: inherit; font-weight: 700; background: var(--accent); color: #062b16; border: 0;
+    padding: 18px 34px; border-radius: 12px; cursor: pointer; font-size: 22px; min-width: 280px; }
+  .btnlink { display: inline-block; font-weight: 600; font-size: 18px; padding: 14px 24px;
+             border-radius: 10px; border: 2px solid var(--link); text-decoration: none; margin: 6px 8px 6px 0; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--line);
+               border-radius: 8px; display: block; }
+  figcaption { color: var(--dim); font-size: 14px; margin-top: 4px; text-align: center; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 </style>
 </head>
 <body>
 <main>
-  <div class="top">
-    <h1>DualMesh <span data-t="h1"></span></h1>
-    <div role="group" aria-label="Language / Sprog">
-      <button type="button" data-lang="en">English</button>
-      <button type="button" data-lang="da">Dansk</button>
-    </div>
-  </div>
-  <p class="lead" data-t="lead"></p>
+  <h1>T-Deck DualMesh <span>(custom)</span></h1>
+  <p class="lead">A custom version of <a href="https://github.com/geekgarage/dualmesh">DualMesh</a> for the
+    LilyGo T-Deck Plus, with a big-tile home screen and tools, running Meshtastic and MeshCore together.
+    This is an unofficial fork, not the official DualMesh project.</p>
+
+  <div class="banner">Experimental: this firmware has not been tested on real hardware yet.
+    Keep a way back: you can always reinstall official DualMesh (see Recovery below).</div>
 
   <section>
-    <h2 data-t="s1"></h2>
+    <h2>Install in the browser</h2>
     <ol>
-      <li data-t="step1"></li>
-      <li data-t="step2"></li>
-      <li data-t="step3"></li>
+      <li>Use <strong>Chrome or Edge on a computer</strong> (Windows, Mac, Linux or a Chromebook) and connect the T-Deck Plus with a USB data cable.</li>
+      <li>If the T-Deck is not found, put it in download mode: <strong>hold the trackball down while plugging in the USB cable, or hold the trackball while pressing Reset</strong>, then release it.</li>
+      <li>Press <strong>Install custom firmware</strong>, pick the port (usually "USB JTAG/serial debug unit") and confirm.</li>
+      <li>Wait until it says it is done (about a minute). The T-Deck restarts with the custom firmware.</li>
     </ol>
     <div class="install">
-      <esp-web-install-button id="btn" manifest="firmware/manifest.json">
-        <button slot="activate" data-t="install"></button>
-        <span slot="unsupported" class="warn" data-t="unsupported"></span>
-        <span slot="not-allowed" class="warn" data-t="notallowed"></span>
+      <esp-web-install-button manifest="firmware/v2/manifest.json">
+        <button slot="activate">Install custom firmware</button>
+        <span slot="unsupported" class="warn">Your browser cannot talk to USB. Use Chrome or Edge on a computer.</span>
+        <span slot="not-allowed" class="warn">The page must be opened over https.</span>
       </esp-web-install-button>
     </div>
-    <p class="ver" id="ver"></p>
-    <p class="note" data-t="boot"></p>
-    <p class="note warn" data-t="erase"></p>
+    <p class="ver">Firmware on this page: v2.0.0-custom.1 (T-Deck Plus)</p>
+    <p class="note warn">Phones: Web Serial does not work on iPhone or iPad (every iOS browser), or in most phone
+      browsers. Use a computer with Chrome or Edge, or flash with esptool (below).</p>
+    <p class="note">You may be asked whether to erase the device. Erasing is not needed. The SD card is never touched.</p>
   </section>
 
   <section>
-    <h2 data-t="s2"></h2>
+    <h2>Before and after flashing</h2>
     <ul>
-      <li data-t="ota"></li>
-      <li data-t="launcher"></li>
-      <li data-t="esptool"></li>
+      <li><strong>Region settings:</strong> if you ran DualMesh before, the SD card may already have
+        <code>/dualmesh/settings.ini</code>, which keeps your old region settings (DualMesh defaults to Europe).
+        After flashing, set the Meshtastic region to <strong>US</strong> and the MeshCore preset to <strong>USA</strong>
+        in Settings, or delete <code>/dualmesh/settings.ini</code> before booting to get the US defaults.
+        Your saved messages stay on the SD card.</li>
+      <li><strong>SOS:</strong> hold the trackball for 5 seconds to send SOS on both networks.</li>
+      <li><strong>Map downloads:</strong> downloading map tiles needs a map tile source entered in Settings,
+        because OpenStreetMap's main servers do not allow bulk downloads.</li>
+      <li><strong>Do not use "Update firmware" over Wi-Fi</strong> (Settings &gt; System). It checks the official
+        DualMesh releases and would replace this custom firmware with official DualMesh.</li>
     </ul>
   </section>
 
-  <p class="note" data-t="foot"></p>
-</main>
+  <section>
+    <h2>Screens</h2>
+    <p class="note">Rendered from the firmware's own screens with sample data.</p>
+    <div class="gallery">
+      <figure><img src="previews/preview_home.png" alt="Home screen with six big tiles"><figcaption>Home</figcaption></figure>
+      <figure><img src="previews/preview_more.png" alt="More page"><figcaption>More</figcaption></figure>
+      <figure><img src="previews/preview_detector.png" alt="Detector"><figcaption>Detector</figcaption></figure>
+      <figure><img src="previews/preview_track.png" alt="Track screen"><figcaption>Track</figcaption></figure>
+      <figure><img src="previews/preview_rf_scan_915.png" alt="RF Scan 915 MHz"><figcaption>RF Scan, 915 MHz</figcaption></figure>
+      <figure><img src="previews/preview_rf_scan_wifi.png" alt="RF Scan Wi-Fi"><figcaption>RF Scan, Wi-Fi</figcaption></figure>
+      <figure><img src="previews/preview_gps_compass.png" alt="GPS and compass"><figcaption>GPS &amp; Compass</figcaption></figure>
+      <figure><img src="previews/preview_radios.png" alt="Radios"><figcaption>Radios</figcaption></figure>
+      <figure><img src="previews/preview_device_status.png" alt="Device status"><figcaption>Device Status</figcaption></figure>
+      <figure><img src="previews/preview_detector_detail.png" alt="Detector details"><figcaption>Detector details</figcaption></figure>
+    </div>
+  </section>
 
-<script>
-'use strict';
-var REL = 'https://github.com/geekgarage/dualmesh/releases/latest';
-var TEXT = {
-  en: {
-    title: 'DualMesh – install', h1: 'install',
-    lead: 'Installs the DualMesh firmware on a LilyGo T-Deck Plus straight from your browser – no ' +
-          'build tools needed. DualMesh speaks MeshCore and Meshtastic with one radio.',
-    s1: 'Install in the browser',
-    step1: 'Use Chrome or Edge on a computer, and connect the T-Deck Plus with a USB cable.',
-    step2: 'Press <em>Install DualMesh</em>, pick the port (usually "USB JTAG/serial debug unit") and confirm.',
-    step3: 'Wait until it says it is done (about a minute). The T-Deck restarts with DualMesh.',
-    install: 'Install DualMesh',
-    unsupported: 'Your browser cannot talk to USB. Use Chrome or Edge on a computer.',
-    notallowed: 'The page must be opened over https.',
-    boot: 'Not found, or the install fails? Put the T-Deck in boot mode: hold the trackball down, ' +
-          'press reset, release the trackball, and try again.',
-    erase: 'You will be asked whether to erase the device. That is not needed: without erasing, the ' +
-           'settings of other firmware in the internal memory are kept. Your SD card is never touched.',
-    s2: 'Other ways',
-    ota: 'Already running DualMesh? Settings > System > <em>Update firmware</em> installs the newest ' +
-         'release over WiFi.',
-    launcher: 'Using a launcher? Download <code>dualmesh-tdeck_plus.bin</code> from the ' +
-              '<a href="' + REL + '">latest release</a>, put it on the SD card and install it from the launcher.',
-    esptool: 'With esptool: see the command in the <a href="' + REL + '">release notes</a>.',
-    foot: 'DualMesh is MIT licensed: <a href="https://github.com/geekgarage/dualmesh">github.com/geekgarage/dualmesh</a>. ' +
-          'The installer is <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0).',
-    ver: 'Firmware on this page: ', nover: 'No firmware on this page yet.'
-  },
-  da: {
-    title: 'DualMesh – installér', h1: 'installér',
-    lead: 'Installerer DualMesh-firmwaren på en LilyGo T-Deck Plus direkte fra browseren – uden ' +
-          'byggeværktøjer. DualMesh taler MeshCore og Meshtastic med én radio.',
-    s1: 'Installér i browseren',
-    step1: 'Brug Chrome eller Edge på en computer, og forbind T-Deck Plus med et USB-kabel.',
-    step2: 'Tryk <em>Installér DualMesh</em>, vælg porten (typisk "USB JTAG/serial debug unit"), og bekræft.',
-    step3: 'Vent, til der står, at den er færdig (ca. et minut). T-Deck\'en genstarter med DualMesh.',
-    install: 'Installér DualMesh',
-    unsupported: 'Din browser kan ikke tale med USB. Brug Chrome eller Edge på en computer.',
-    notallowed: 'Siden skal åbnes over https.',
-    boot: 'Bliver den ikke fundet, eller fejler installationen? Sæt T-Deck\'en i boot-tilstand: hold ' +
-          'trackballen nede, tryk reset, slip trackballen, og prøv igen.',
-    erase: 'Du bliver spurgt, om enheden skal slettes. Det er ikke nødvendigt: uden sletning bevares ' +
-           'andre firmwares indstillinger i den interne hukommelse. SD-kortet røres aldrig.',
-    s2: 'Andre måder',
-    ota: 'Kører du allerede DualMesh? Indst. > System > <em>Opdatér firmware</em> installerer den nyeste ' +
-         'udgivelse over WiFi.',
-    launcher: 'Bruger du en launcher? Hent <code>dualmesh-tdeck_plus.bin</code> fra den ' +
-              '<a href="' + REL + '">seneste udgivelse</a>, læg den på SD-kortet, og installér den fra launcheren.',
-    esptool: 'Med esptool: se kommandoen i <a href="' + REL + '">udgivelsesnoterne</a>.',
-    foot: 'DualMesh er MIT-licenseret: <a href="https://github.com/geekgarage/dualmesh">github.com/geekgarage/dualmesh</a>. ' +
-          'Installationen bruger <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0).',
-    ver: 'Firmware på denne side: ', nover: 'Der ligger endnu ingen firmware på siden.'
-  }
-};
-var LANG = 'en', VERSION = null;
-function setLang(l) {
-  LANG = TEXT[l] ? l : 'en';
-  try { localStorage.setItem('dm-lang', LANG); } catch (e) {}
-  document.documentElement.lang = LANG;
-  document.title = TEXT[LANG].title;
-  document.querySelectorAll('[data-t]').forEach(function (el) { el.innerHTML = TEXT[LANG][el.getAttribute('data-t')]; });
-  document.querySelectorAll('[data-lang]').forEach(function (b) {
-    b.setAttribute('aria-pressed', b.getAttribute('data-lang') === LANG ? 'true' : 'false');
-  });
-  showVersion();
-}
-function showVersion() {
-  var el = document.getElementById('ver');
-  if (VERSION === null) { el.textContent = ''; return; }
-  el.textContent = VERSION ? TEXT[LANG].ver + VERSION : TEXT[LANG].nover;
-}
-document.querySelectorAll('[data-lang]').forEach(function (b) {
-  b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); });
-});
-fetch('firmware/manifest.json', { cache: 'no-store' })
-  .then(function (r) { return r.ok ? r.json() : null; })
-  .then(function (m) { VERSION = m && m.version ? m.version : ''; showVersion(); })
-  .catch(function () { VERSION = ''; showVersion(); });
-(function () {
-  var q = /[?&]lang=(\w+)/.exec(location.search), saved = null;
-  try { saved = localStorage.getItem('dm-lang'); } catch (e) {}
-  setLang(q ? q[1] : (saved || 'en'));
-})();
-</script>
+  <section>
+    <h2>Flash with esptool instead</h2>
+    <p>Download <a href="firmware/v2/dualmesh-tdeck-plus-v2-merged.bin">dualmesh-tdeck-plus-v2-merged.bin</a>
+      (or from the <a href="https://github.com/ua2pants/tdeck-dualmesh/releases/tag/v2.0.0-custom.1">release</a>),
+      put the T-Deck in download mode as above, then run:</p>
+    <pre>esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 dualmesh-tdeck-plus-v2-merged.bin</pre>
+    <p class="note">On Windows the port is a COM port, for example <code>COM5</code>.</p>
+    <table>
+      <tr><th>Separate files</th><th>Offset</th></tr>
+      <tr><td><a href="firmware/v2/bootloader.bin">bootloader.bin</a></td><td>0x0</td></tr>
+      <tr><td><a href="firmware/v2/partitions.bin">partitions.bin</a></td><td>0x8000</td></tr>
+      <tr><td><a href="firmware/v2/boot_app0.bin">boot_app0.bin</a></td><td>0xe000</td></tr>
+      <tr><td><a href="firmware/v2/firmware.bin">firmware.bin</a></td><td>0x10000</td></tr>
+    </table>
+    <p class="note">SHA-256 sums: <a href="firmware/v2/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
+  </section>
+
+  <section>
+    <h2>Recovery</h2>
+    <p>If something goes wrong or you want the original back, reinstall official DualMesh from its own flash page:</p>
+    <a class="btnlink" href="https://geekgarage.github.io/dualmesh/flash/">Official DualMesh flash page</a>
+    <p class="note">If the T-Deck freezes: hold the trackball, press Reset, and flash again.</p>
+  </section>
+
+  <p class="note">Custom fork of <a href="https://github.com/geekgarage/dualmesh">DualMesh by GeekGarage</a>, MIT licensed.
+    Source: <a href="https://github.com/ua2pants/tdeck-dualmesh">github.com/ua2pants/tdeck-dualmesh</a>.
+    The installer is <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0).</p>
+</main>
 </body>
 </html>

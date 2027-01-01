@@ -116,6 +116,8 @@ const HelpText kHelp[] = {
     {"track_interval_s", "Seconds between points while a track is recorded. Example: 5. Shorter = more precise track, bigger file."},
     {"track_min_m", "A point is only saved when you have moved this many metres. Example: 10. Saves space when standing still."},
     {"map_sensitivity", "How far the map moves per trackball nudge, 1-10. Higher = faster panning. Example: 5."},
+    {"map_tile_url", "PNG tile URL template with {z}, {x}, {y} for on-device Download area. Do NOT use tile.openstreetmap.org (forbids bulk download). Use own server or permitted provider."},
+    {">dl_area", "Download offline PNG map tiles around GPS or map center over WiFi (throttled, max 1500 tiles, skips existing)."},
     {"okapi_site", "Address of the Opencaching site. Example: www.opencaching.de (also .pl, .nl, .ro, .us, opencache.uk). Empty = www.opencaching.de."},
     {"okapi_key", "Your free API key (consumer key) from the site's /okapi/signup.html. Each Opencaching site has its own key."},
     {"okapi_radius_km", "Caches within this many km of your position (or the map centre) are fetched. Example: 10. At most 500 caches."},
@@ -134,6 +136,7 @@ const HelpText kHelp[] = {
     {"family_unlock", "Type the Family PIN and Save to unlock the locked settings until the next restart."},
     {"gps_eco", "The GPS sleeps when nothing has used it for 1 min (screen off, no track, no sharing or SOS). New fix within seconds."},
     {"cpu_eco", "The CPU runs slower (80 MHz) while the screen is off. Saves power; radio and networks work as before."},
+    {"detector_bg", "Keep passive BLE/Wi-Fi detector scanning in background when Detector screen is closed. Default off (saves power and keeps BLE/Wi-Fi free)."},
     {"debug_log", "Detailed log for troubleshooting: statistics every 10 s, every packet, message texts and positions. Off: events and errors only."},
     {"language", "Language of the user interface. Scroll to choose. More languages: /dualmesh/lang/<id>.txt on SD. Needs restart."},
     {"screen_brightness", "Screen brightness from 1 (dim) to 16 (full). Lower saves power."},
@@ -320,11 +323,14 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     {"okapi_key", "Opencaching key", Type::Text, 0, 40, 0, 0, false, "(none)", GMap},
     {"okapi_radius_km", "Fetch radius, km", Type::Int, 1, 50, 1, 0, false, nullptr, GMap},
     {"!okapi_fetch", "Fetch caches now", Type::Action, 0, 0, 0, 0, false, "(needs WiFi)", GMap},
+    {"map_tile_url", "Tile URL template", Type::Text, 0, 120, 0, 0, false, "(not set)", GMap},
+    {">dl_area", "Download area", Type::Action, 0, 0, 0, 0, false, "(PNG tiles over WiFi)", GMap},
     {">dl_maps", "Get map packs", Type::Action, 0, 0, 0, 0, false, "(from GitHub)", GMap},
     {"language", "Language", Type::Enum, 0, 0, 0, kOptLang, true, nullptr, GSystem},
     {">dl_lang", "Get languages", Type::Action, 0, 0, 0, 0, false, "(from GitHub)", GSystem},
     {">ota", "Update firmware", Type::Action, 0, 0, 0, 0, false, "(from GitHub)", GSystem},
     {"cpu_eco", "Power save (CPU)", Type::Bool, 0, 1, 1, 0, false, nullptr, GSystem},
+    {"detector_bg", "Background detector", Type::Bool, 0, 0, 0, 0, false, nullptr, GSystem},
     {"debug_log", "Debug log", Type::Bool, 0, 1, 1, 0, false, nullptr, GSystem},
     {">nvs", "Internal NVS", Type::Action, 0, 0, 0, 0, false, "(view / clear)", GSystem},
     {">crypto", "SD encryption", Type::Action, 0, 0, 0, 0, false, "(click to view)", GSystem},
@@ -867,6 +873,67 @@ void SettingsUi::view(View& v, int rows) {
     else if (df.type == Type::Action) h = "Click twice: runs immediately";
     snprintf(v.hint, sizeof(v.hint), "%s%s", h, df.restart && !editing_ ? " (restart)" : "");
   }
+}
+
+
+const char* SettingsUi::groupName(int g) const {
+  return (g >= 0 && g < GCount) ? kGroups[g].name : "";
+}
+
+uint16_t SettingsUi::groupColor(int g) const {
+  return (g >= 0 && g < GCount) ? kGroups[g].color : color::White;
+}
+
+void SettingsUi::openOnlyGroup(int g) {
+  if (g < 0 || g >= GCount) return;
+  editing_ = false;
+  armed_ = -1;
+  for (int i = 0; i < GCount; ++i) open_[i] = (i == g);
+  buildRows();
+  sel_ = -1 - g;
+  for (int i = 0; i < kCount; ++i) {
+    if (kDefs[i].group == g) {
+      sel_ = i;
+      break;
+    }
+  }
+  top_ = selRow();
+  if (top_ > 0 && rows_[top_ - 1].kind == Row::Header) --top_;
+}
+
+bool SettingsUi::selectedIsEnum() const {
+  return onItem() && kDefs[sel_].type == Type::Enum && !lockedBy(sel_);
+}
+
+int SettingsUi::selectedEnumCount() const {
+  if (!selectedIsEnum()) return 0;
+  return optCount(kDefs[sel_].opts);
+}
+
+const char* SettingsUi::selectedEnumOpt(int i) const {
+  if (!selectedIsEnum()) return "";
+  return opt(kDefs[sel_].opts, i);
+}
+
+int SettingsUi::selectedEnumCurrent() const {
+  if (!selectedIsEnum() || !val_) return -1;
+  const int n = optCount(kDefs[sel_].opts);
+  for (int i = 0; i < n; ++i) {
+    if (std::strcmp(opt(kDefs[sel_].opts, i), val_[sel_]) == 0) return i;
+  }
+  return 0;
+}
+
+const char* SettingsUi::selectedLabel() const {
+  return onItem() ? kDefs[sel_].label : "";
+}
+
+void SettingsUi::selectEnumOption(int i) {
+  if (!selectedIsEnum() || !val_) return;
+  const int n = optCount(kDefs[sel_].opts);
+  if (i < 0 || i >= n) return;
+  snprintf(val_[sel_], kVal, "%s", opt(kDefs[sel_].opts, i));
+  editing_ = false;
 }
 
 }  // namespace dm

@@ -159,6 +159,9 @@ class RadioScheduler {
   // Register networks before start(). Returns profile index or -1.
   int addProfile(const LoRaProfile& p);
   bool start();
+  void pause();
+  void resume();
+  bool paused() const { return st_ == St::Stopped; }
   void stop();
 
   // Drive from the radio task:

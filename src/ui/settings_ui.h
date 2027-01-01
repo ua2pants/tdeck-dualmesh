@@ -85,6 +85,18 @@ class SettingsUi {
   void click();
   bool changed() const;   // changes that are not saved
 
+  // Big-tile category grid & full-screen enum picker helpers:
+  int groupCount() const { return GCount; }
+  const char* groupName(int g) const;
+  uint16_t groupColor(int g) const;
+  void openOnlyGroup(int g);
+  bool selectedIsEnum() const;
+  int selectedEnumCount() const;
+  const char* selectedEnumOpt(int i) const;
+  int selectedEnumCurrent() const;
+  const char* selectedLabel() const;
+  void selectEnumOption(int i);
+
  private:
   enum class Type : uint8_t { Bool, Int, Enum, Text, Action };
   enum Group : uint8_t {

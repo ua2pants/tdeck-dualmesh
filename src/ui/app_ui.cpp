@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/app_ui.h"
+#include "net/detector_mgr.h"
+#include "net/rf_scanner.h"
 
 #include "storage/sd_log.h"
 #include "geo_text.h"
@@ -61,6 +63,8 @@ void AppUi::begin(StatusDisplay* d, McNode* node, McRadio* radio, MsgStore* stor
   last_wake_ms_ = millis();
   contacts_ = static_cast<ContactInfo*>(
       heap_caps_calloc(kMaxContacts, sizeof(ContactInfo), MALLOC_CAP_SPIRAM));
+  inbox_ = static_cast<InboxItem*>(
+      heap_caps_calloc(kMaxInbox, sizeof(InboxItem), MALLOC_CAP_SPIRAM));
   dirty_ = true;
 }
 
@@ -153,14 +157,25 @@ void AppUi::tick() {
       td_drag_ = false;
       td_acc_ = 0;
       td_wake_ = dark;
+      det_hold_card_ = -1;
+      det_hold_fired_ = false;
+      det_hold_pct_ = 0;
+      if (!dark && scr_ == ScrDetector && !panelOn() && y >= 68 && y < 218) {
+        const int idx = (y - 68) / 50;
+        if (idx >= 0 && idx < 3 && (y - (68 + idx * 50)) < 46) {
+          det_hold_card_ = idx;
+          det_hold_start_ms_ = millis();
+        }
+      }
     } else if (ph == Touch::Phase::Move && !td_wake_) {
       activity();
       const int dy = y - td_y_;
       if (!td_drag_ && (dy > kDragStartPx || dy < -kDragStartPx || x - td_x_ > kDragStartPx ||
                         td_x_ - x > kDragStartPx))
         td_drag_ = true;
-      const bool list = menu_open_ || panelOn() || scr_ == ScrSettings || scr_ == ScrChannels ||
-                        scr_ == ScrContacts;
+      const bool list = !picker_kind_ && !map_grid_open_ && !(scr_ == ScrSettings && settings_grid_) &&
+                        (menu_open_ || panelOn() || scr_ == ScrSettings || scr_ == ScrChannels ||
+                         scr_ == ScrContacts || scr_ == ScrInbox);
       if (td_drag_ && list && td_y_ >= 22) {
         // The lists, menus and subscreens follow the finger too (user's report 13 Dec 2026: only Chat
         // scrolled). Finger up = later rows come into view.
@@ -181,6 +196,16 @@ void AppUi::tick() {
           dirty_ = true;
         }
       }
+      if (td_drag_ && scr_ == ScrDetector) {
+        det_hold_card_ = -1;
+        det_hold_pct_ = 0;
+        if (td_y_ >= 26 && td_y_ < 66) {
+          det_chip_scroll_ += (td_last_x_ - x);
+          if (det_chip_scroll_ < 0) det_chip_scroll_ = 0;
+          if (det_chip_scroll_ > DetectorScreen::kMaxChipScroll) det_chip_scroll_ = DetectorScreen::kMaxChipScroll;
+          dirty_ = true;
+        }
+      }
       if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && !panelOn() && td_y_ >= 22) {  // not from the tab bar
         // The map follows the finger (as on a phone).
         const int mx = td_last_x_ - x, my = td_last_y_ - y;
@@ -193,8 +218,13 @@ void AppUi::tick() {
       td_last_y_ = y;
       td_last_x_ = x;
     } else if (ph == Touch::Phase::Up) {
-      if (!td_wake_ && !td_drag_ && !dark) handleTap(td_x_, td_y_);
+      const bool skip_tap = det_hold_fired_;
+      det_hold_card_ = -1;
+      det_hold_fired_ = false;
+      det_hold_pct_ = 0;
+      if (!td_wake_ && !td_drag_ && !dark && !skip_tap) handleTap(td_x_, td_y_);
       td_wake_ = false;
+      dirty_ = true;
     }
   }
   if (input) screenWake("input");  // turns on a screen that is off and brightens a dimmed one
@@ -233,6 +263,33 @@ void AppUi::tick() {
   // send() have stamped times AFTER `now`. With `now` the difference wrapped around (uint32)
   // and turned off the keyboard backlight/removed the message at once ("only blinks briefly").
   const uint32_t t = millis();
+  if (scr_ == ScrDetector && det_hold_card_ >= 0 && !det_hold_fired_ && !td_drag_) {
+    const uint32_t el = t - det_hold_start_ms_;
+    const uint8_t pct = el >= 800 ? 100 : uint8_t((el * 100) / 800);
+    if (pct != det_hold_pct_) {
+      det_hold_pct_ = pct;
+      dirty_ = true;
+    }
+    if (el >= 800) {
+      det_hold_fired_ = true;
+      DetectorUiState ds;
+      buildDetectorUi(ds);
+      const int idx = det_hold_card_;
+      det_hold_card_ = -1;
+      det_hold_pct_ = 0;
+      if (idx >= 0 && idx < ds.n_cards) openTrack(ds.cards[idx].id_hash);
+    }
+  }
+  if (scr_ == ScrRfScan && v2_.rf_scan) {
+    const uint32_t seq = (rf_tab_ == 0) ? v2_.rf_scan->sweepSeq() : v2_.rf_scan->wifiSeq();
+    if (seq != rf_seen_seq_) { rf_seen_seq_ = seq; dirty_ = true; }
+  }
+  if ((scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack ||
+       scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus || scr_ == ScrRadios) &&
+      t - v2_last_redraw_ms_ >= 400) {
+    v2_last_redraw_ms_ = t;
+    dirty_ = true;
+  }
   if (kb_lit_ && t - last_activity_ms_ >= uint32_t(set_.kb_backlight_timeout_s) * 1000u) {
     kb_->setBacklight(0);
     kb_lit_ = false;
@@ -268,8 +325,9 @@ void AppUi::tick() {
   }
   if (store_ && store_->version() != seen_version_) {
     seen_version_ = store_->version();
-    if (scr_ == ScrChat || scr_ == ScrContacts) dirty_ = true;
+    if (scr_ == ScrChat || scr_ == ScrContacts || scr_ == ScrInbox || scr_ == ScrHome) dirty_ = true;
   }
+  if (scr_ == ScrTileDl && tile_dl_ && tile_dl_->takeDirty()) dirty_ = true;
   if (note_[0] && t - note_ms_ > 4000) {
     note_[0] = 0;
     dirty_ = true;
@@ -334,9 +392,34 @@ void AppUi::handleKey(char c) {
     else if (c == 0x08 || c == 0x7F || c == 0x1B) updNoticeChoose(1);
     return;
   }
+  if (picker_kind_ != PickNone) {
+    handlePickerKey(c);
+    return;
+  }
+  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
+    handleGridKey(c);
+    return;
+  }
+  if (scr_ == ScrHome && !panelOn()) {
+    handleHomeKey(c);
+    return;
+  }
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack) && !panelOn()) {
+    handleV2Key(c);
+    return;
+  }
   if (menu_open_) {  // gear menu: Enter runs, Backspace/Esc closes
     if (c == '\r' || c == '\n') menuRun();
     else if (c == 0x08 || c == 0x7F || c == 0x1B) menuClose();
+    return;
+  }
+  if (c == 0x1B && !panelOn() && !typing_) {  // Esc returns home
+    if (scr_ == ScrSettings && !settings_grid_) {
+      settings_grid_ = true;
+      grid_sel_ = 0;
+    } else {
+      goHome();
+    }
     return;
   }
   if (c == Keyboard::kBackspaceRepeat) {  // held Backspace: only deletes text, never anything else
@@ -372,7 +455,18 @@ void AppUi::handleKey(char c) {
   if (scr_ == ScrSettings || scr_ == ScrChannels) {  // the menu/channel tab takes all keys
     ov_n_ = 0;  // a new key confirms any selected special character
     if (scr_ == ScrSettings) {
-      if (menu_) menu_->key(c);
+      if (menu_) {
+        if ((c == '\r' || c == '\n') && menu_->selectedIsEnum()) {
+          openPicker(PickSettingsEnum);
+          return;
+        }
+        if ((c == 0x08 || c == 0x7F) && menu_->textLen() == 0) {
+          settings_grid_ = true;
+          dirty_ = true;
+          return;
+        }
+        menu_->key(c);
+      }
     } else if (chan_) {
       chan_->key(c);
     }
@@ -382,6 +476,20 @@ void AppUi::handleKey(char c) {
     if (uint8_t(c) >= 0x20 && uint8_t(c) < 0x7F && extField(b, cap)) {
       const size_t n = strlen(b);
       if (n && b[n - 1] == c) showVariants(c, true);
+    }
+    return;
+  }
+  if (scr_ == ScrInbox) {
+    if (c == '\r' || c == '\n') {
+      if (n_inbox_ > 0) openInboxItem(inbox_sel_);
+    } else if (c == 0x08 || c == 0x7F || c == 0x1B) {
+      goHome();
+    } else if (c == 'w' || c == 'k') {
+      if (inbox_sel_ > 0) --inbox_sel_;
+    } else if (c == 's' || c == 'j') {
+      if (inbox_sel_ + 1 < n_inbox_) ++inbox_sel_;
+    } else if (c == 'c') {
+      switchTo(ScrChannels);
     }
     return;
   }
@@ -429,7 +537,7 @@ void AppUi::handleKey(char c) {
 void AppUi::handleMapKey(char c) {
   if (!map_) return;
   if (c == 0x08 || c == 0x7F || c == 0x1B) {
-    tab_focus_ = true;
+    goHome();
   } else if (c == '+' || c == 'o' || c == 'O' || c == '=') {  // the O key has "+" printed on it
     map_->setZoom(map_->zoom() + 1);
   } else if (c == '-' || c == 'i' || c == 'I') {  // the I key has "-" printed on it
@@ -495,6 +603,12 @@ int AppUi::pointNearCenter() {
 }
 
 void AppUi::openMapMenu() {
+  map_grid_open_ = true;
+  grid_sel_ = 0;
+  grid_page_ = 0;
+  dirty_ = true;
+  return;
+  // Legacy menu kept below as dead fallback
   menu_n_ = menu_sel_ = 0;
   menu_info_[0] = 0;
   double lat, lon;
@@ -593,6 +707,7 @@ void AppUi::showVariants(char key, bool ext) {
 // or a Settings/Channel text field that allows special characters) and shows the key's symbols in the bar,
 // so the trackball can pick another one. Ignored in subscreens, on the map and in ASCII-only fields.
 void AppUi::handleAlt(char letter) {
+  if (letter == 'h' || letter == 'H') { goHome(); return; }
   const char* syms[KeyMap::kMaxSymbols];
   const int n = km_ ? km_->symbols(letter, syms, KeyMap::kMaxSymbols) : 0;
   if (n <= 0 || panelOn() || scr_ == ScrMap) return;
@@ -803,9 +918,10 @@ void AppUi::openPanel(Panel* p) {
 
 void AppUi::switchTo(Screen s) {
   const Screen prev = scr_;
+  if (prev != s) leaveV2Screen(prev, s);
   if (s != prev || s != ScrSettings) panel_ = nullptr;  // a panel belongs to its tab (Settings/Map)
   menu_open_ = false;                      // the gear menu belongs to the open conversation
-  if (s == ScrChat && prev != ScrChat) chat_parent_ = prev == ScrContacts ? ScrContacts : ScrChannels;
+  if (s == ScrChat && prev != ScrChat) chat_parent_ = (prev == ScrContacts || prev == ScrInbox) ? prev : ScrChannels;
   if (prev == ScrChat && s != ScrChat) {  // out of the chat: typed text becomes a draft
     draftSave();
     emo_open_ = false;
@@ -813,7 +929,20 @@ void AppUi::switchTo(Screen s) {
   }
   scr_ = s;
   if (scr_ == ScrChat) draftLoad();
+  map_grid_open_ = false;
+  picker_kind_ = PickNone;
   if (scr_ == ScrContacts) refreshContacts();
+  if (scr_ == ScrInbox) refreshInbox();
+  if (scr_ == ScrSettings && prev != ScrSettings) {
+    settings_grid_ = true;
+    grid_sel_ = 0;
+    grid_page_ = 0;
+  }
+  if (scr_ == ScrTileDl && tile_dl_) {
+    tile_dl_->onOpen();
+    grid_sel_ = 0;
+    grid_page_ = 0;
+  }
   // The first time the map is opened: start at own position if the GPS knows it (otherwise at the
   // first map pack's center).
   static bool map_opened = false;
@@ -985,6 +1114,79 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     dirty_ = true;
     return;
   }
+  if (picker_kind_ != PickNone) {
+    int sx = 0, sy = 0;
+    while (acc_x_ >= pps || acc_x_ <= -pps) {
+      const int step = acc_x_ > 0 ? 1 : -1;
+      acc_x_ -= step * pps;
+      sx += step;
+      lockAxis(1);
+    }
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      sy += step;
+      lockAxis(2);
+    }
+    handlePickerTrackball(sx, sy, e.click);
+    dirty_ = true;
+    return;
+  }
+  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
+    int sx = 0, sy = 0;
+    while (acc_x_ >= pps || acc_x_ <= -pps) {
+      const int step = acc_x_ > 0 ? 1 : -1;
+      acc_x_ -= step * pps;
+      sx += step;
+      lockAxis(1);
+    }
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      sy += step;
+      lockAxis(2);
+    }
+    handleGridTrackball(sx, sy, e.click);
+    dirty_ = true;
+    return;
+  }
+  if (scr_ == ScrHome && !panelOn()) {
+    while (acc_x_ >= pps || acc_x_ <= -pps) {
+      const int step = acc_x_ > 0 ? 1 : -1;
+      acc_x_ -= step * pps;
+      int col = (home_sel_ % 3 + step + 3) % 3;
+      home_sel_ = (home_sel_ / 3) * 3 + col;
+      lockAxis(1);
+    }
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      int row = (home_sel_ / 3 + step + 2) % 2;
+      home_sel_ = row * 3 + (home_sel_ % 3);
+      lockAxis(2);
+    }
+    if (e.click) openHomeTile(home_sel_);
+    dirty_ = true;
+    return;
+  }
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack) && !panelOn()) {
+    int sx = 0, sy = 0;
+    while (acc_x_ >= pps || acc_x_ <= -pps) {
+      const int step = acc_x_ > 0 ? 1 : -1;
+      acc_x_ -= step * pps;
+      sx += step;
+      lockAxis(1);
+    }
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      sy += step;
+      lockAxis(2);
+    }
+    handleV2Trackball(sx, sy, e.click);
+    dirty_ = true;
+    return;
+  }
   if (menu_open_) {  // gear menu: up/down selects, click runs, sideways closes
     while (acc_y_ >= pps || acc_y_ <= -pps) {
       const int step = acc_y_ > 0 ? 1 : -1;
@@ -1121,6 +1323,8 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
       // Left in a list does not jump up to the tab bar by itself (wish 22 Nov 2026: you scroll
       // up there yourself). In Settings left folds the open group.
       if (scr_ == ScrSettings && menu_) menu_->collapse();
+    } else if (scr_ == ScrInbox) {
+      if (n_inbox_ > 0) openInboxItem(inbox_sel_);
     } else if (scr_ == ScrContacts) {
       if (contactRows() > 0) openContact(sel_);
     } else if (scr_ == ScrChannels && chan_) {
@@ -1145,6 +1349,11 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     } else if (scr_ == ScrChat) {
       chat_scroll_ -= step;  // down = newer
       if (chat_scroll_ < 0) chat_scroll_ = 0;
+    } else if (scr_ == ScrInbox) {
+      if (step < 0 && inbox_sel_ <= 0) tab_focus_ = true;
+      inbox_sel_ += step;
+      if (inbox_sel_ < 0) inbox_sel_ = 0;
+      if (inbox_sel_ >= n_inbox_) inbox_sel_ = n_inbox_ ? n_inbox_ - 1 : 0;
     } else if (scr_ == ScrContacts && !typing_) {
       if (step < 0 && sel_ <= 0) tab_focus_ = true;
       sel_ += step;
@@ -1160,7 +1369,11 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
   }
   if (e.click) {
     if (overlayOn() && ov_sel_ >= 0) ov_n_ = 0;  // confirm the selected character
-    else if (scr_ == ScrSettings && menu_) ov_n_ = 0, menu_->click();
+    else if (scr_ == ScrSettings && menu_) {
+      ov_n_ = 0;
+      if (menu_->selectedIsEnum()) openPicker(PickSettingsEnum);
+      else menu_->click();
+    } else if (scr_ == ScrInbox && n_inbox_ > 0) openInboxItem(inbox_sel_);
     else if (scr_ == ScrChannels && chan_) ov_n_ = 0, chan_->click();
     else if (typing_ && in_len_) send();
     else if (scr_ == ScrContacts && contactRows() > 0) openContact(sel_);
@@ -1189,6 +1402,8 @@ void AppUi::dragScroll(int dir) {
     menu_->scrollY(dir);
   } else if (scr_ == ScrChannels && chan_) {
     chan_->scrollY(dir);
+  } else if (scr_ == ScrInbox) {
+    lvScrollInbox(dir);
   } else if (scr_ == ScrContacts) {
     lvScrollContacts(dir);
   }
@@ -1231,7 +1446,7 @@ void AppUi::takeUiStats(uint32_t& draw_us, uint32_t& lv_us, const char*& screen)
   draw_us = max_draw_us_;
   lv_us = max_lv_us_;
   max_draw_us_ = max_lv_us_ = 0;
-  static const char* names[ScrCount] = {"Status", "Chat", "Channel", "Contact", "Map", "Settings"};  // as Screen
+  static const char* names[ScrCount] = {"Home", "Inbox", "TileDL", "Status", "Chat", "Channel", "Contact", "Map", "Settings"};
   screen = sos_confirm_ ? "SOS confirmation" : (panel_ ? panel_->title() : names[scr_]);
 }
 
@@ -1244,11 +1459,20 @@ void AppUi::sosHold(bool down) {
   if (!down) {
     hold_ms_ = 0;
     hold_fired_ = false;
+    home_hold_fired_ = false;
     return;
   }
   if (!hold_ms_) hold_ms_ = now ? now : 1;
+  if (!home_hold_fired_ && !sos_confirm_ && !alert_on_ && scr_ != ScrHome && now - hold_ms_ >= 1000) {
+    home_hold_fired_ = true;
+    goHome();
+  }
   if (!hold_fired_ && now - hold_ms_ >= kSosHoldMs) {
     hold_fired_ = true;
+    if (v2_.rf_scan) {
+      v2_.rf_scan->emergencyStopForSos();
+      v2_.rf_scan->stopWifi();
+    }
     typing_ = false;
     ov_n_ = 0;
     sos_confirm_ = true;
@@ -1715,6 +1939,980 @@ void AppUi::menuRun() {
       return;
     }
   }
+}
+
+
+// ======================== Home Screen, Combined Inbox, Big-Tile Grids & Picker ========================
+
+void AppUi::goHome() {
+  picker_kind_ = PickNone;
+  map_grid_open_ = false;
+  menu_open_ = false;
+  tab_focus_ = false;
+  if (panel_) openPanel(nullptr);
+  switchTo(ScrHome);
+}
+
+void AppUi::openTileDl() {
+  picker_kind_ = PickNone;
+  map_grid_open_ = false;
+  menu_open_ = false;
+  if (panel_) openPanel(nullptr);
+  switchTo(ScrTileDl);
+}
+
+void AppUi::openHomeTile(int idx) {
+  home_sel_ = (idx >= 0 && idx < HomeTileCount) ? idx : 0;
+  tab_focus_ = false;
+  switch (home_sel_) {
+    case HomeTileMessages:
+      switchTo(ScrInbox);
+      break;
+    case HomeTileNodes:
+      contacts_nodes_mode_ = true;
+      switchTo(ScrContacts);
+      break;
+    case HomeTileMap:
+      switchTo(ScrMap);
+      break;
+    case HomeTileContacts:
+      contacts_nodes_mode_ = false;
+      switchTo(ScrContacts);
+      break;
+    case HomeTileSettings:
+      settings_grid_ = true;
+      grid_sel_ = 0;
+      grid_page_ = 0;
+      switchTo(ScrSettings);
+      break;
+    case HomeTileMore:
+      more_sel_ = 0;
+      switchTo(ScrMore);
+      break;
+  }
+}
+
+void AppUi::handleHomeKey(char c) {
+  if (c >= '1' && c <= '6') {
+    openHomeTile(c - '1');
+    return;
+  }
+  if (c == '\r' || c == '\n' || c == ' ') {
+    openHomeTile(home_sel_);
+    return;
+  }
+  int col = home_sel_ % 3, row = home_sel_ / 3;
+  if (c == 'a' || c == 'h') col = (col + 2) % 3;
+  else if (c == 'd' || c == 'l') col = (col + 1) % 3;
+  else if (c == 'w' || c == 'k') row = (row + 1) % 2;
+  else if (c == 's' || c == 'j') row = (row + 1) % 2;
+  home_sel_ = row * 3 + col;
+}
+
+void AppUi::refreshInbox() {
+  if (!inbox_) return;
+  refreshContacts();
+  n_inbox_ = 0;
+
+  auto findConv = [&](const char* conv) -> int {
+    for (int i = 0; i < n_inbox_; ++i)
+      if (std::strcmp(inbox_[i].conv, conv) == 0) return i;
+    return -1;
+  };
+
+  // 1. MeshCore channels
+  if (node_) {
+    const int nc = node_->channelCount();
+    for (int i = 0; i < nc && n_inbox_ < kMaxInbox; ++i) {
+      ChannelDetails cd;
+      if (!node_->channelAt(i, cd)) continue;
+      InboxItem& it = inbox_[n_inbox_++];
+      it = InboxItem{};
+      it.kind = InboxItem::McChan;
+      it.idx = i;
+      it.is_mc = true;
+      McNode::channelConvId(cd.channel, it.conv, sizeof(it.conv));
+      snprintf(it.name, sizeof(it.name), "%s%s", cd.name[0] == '#' ? "" : "#", cd.name);
+      snprintf(it.preview, sizeof(it.preview), "MeshCore channel");
+      it.unread = store_ ? store_->unread(it.conv) : 0;
+    }
+  }
+
+  // 2. Meshtastic channels
+  if (scan_ && (!chan_ || chan_->mtOn())) {
+    const int nc = scan_->mtChannelCount();
+    for (int i = 0; i < nc && n_inbox_ < kMaxInbox; ++i) {
+      const MtChannel& mc = scan_->mtChannel(i);
+      InboxItem& it = inbox_[n_inbox_++];
+      it = InboxItem{};
+      it.kind = InboxItem::MtChan;
+      it.idx = i;
+      it.is_mc = false;
+      snprintf(it.conv, sizeof(it.conv), "%s", mc.conv);
+      snprintf(it.name, sizeof(it.name), "#%s", mc.name);
+      snprintf(it.preview, sizeof(it.preview), "Meshtastic channel");
+      it.unread = store_ ? store_->unread(it.conv) : 0;
+    }
+  }
+
+  // 3. MeshCore DMs with unread or recent messages
+  for (int i = 0; i < n_contacts_ && n_inbox_ < kMaxInbox; ++i) {
+    char conv[20];
+    McNode::dmConvId(contacts_[i].id.pub_key, conv, sizeof(conv));
+    const uint32_t u = store_ ? store_->unread(conv) : 0;
+    bool has_msg = u > 0;
+    if (!has_msg && store_) {
+      for (size_t m = 0; m < store_->size(); ++m) {
+        if (std::strcmp(store_->at(m).conv, conv) == 0) { has_msg = true; break; }
+      }
+    }
+    if (!has_msg || findConv(conv) >= 0) continue;
+    InboxItem& it = inbox_[n_inbox_++];
+    it = InboxItem{};
+    it.kind = InboxItem::McDm;
+    it.idx = i;
+    it.is_mc = true;
+    snprintf(it.conv, sizeof(it.conv), "%s", conv);
+    snprintf(it.name, sizeof(it.name), "%s", contacts_[i].name);
+    snprintf(it.preview, sizeof(it.preview), "Direct message");
+    it.unread = u;
+  }
+
+  // 4. Meshtastic DMs with unread or recent messages
+  if (mt_) {
+    const int nm = mt_->count();
+    for (int i = 0; i < nm && n_inbox_ < kMaxInbox; ++i) {
+      const MtNodeEntry& e = mt_->at(i);
+      char conv[20];
+      MtNode::dmConvId(e.num, conv, sizeof(conv));
+      const uint32_t u = store_ ? store_->unread(conv) : 0;
+      bool has_msg = u > 0;
+      if (!has_msg && store_) {
+        for (size_t m = 0; m < store_->size(); ++m) {
+          if (std::strcmp(store_->at(m).conv, conv) == 0) { has_msg = true; break; }
+        }
+      }
+      if (!has_msg || findConv(conv) >= 0) continue;
+      InboxItem& it = inbox_[n_inbox_++];
+      it = InboxItem{};
+      it.kind = InboxItem::MtDm;
+      it.mt_num = e.num;
+      it.is_mc = false;
+      snprintf(it.conv, sizeof(it.conv), "%s", conv);
+      mt_->nameOf(e.num, it.name, sizeof(it.name));
+      snprintf(it.preview, sizeof(it.preview), "Direct message");
+      it.unread = u;
+    }
+  }
+
+  // Attach latest message snippet & timestamp from ring buffer
+  if (store_) {
+    for (size_t m = 0; m < store_->size(); ++m) {
+      const Msg& msg = store_->at(m);
+      const int k = findConv(msg.conv);
+      if (k < 0) continue;
+      const uint32_t stamp = msg.ts ? msg.ts : (msg.rx_ms / 1000 + 1);
+      if (stamp >= inbox_[k].last_ts) {
+        inbox_[k].last_ts = stamp;
+        snprintf(inbox_[k].preview, sizeof(inbox_[k].preview), "%s", msg.text);
+      }
+    }
+  }
+
+  // Simple insertion sort: unread first, then newest message, then original order
+  for (int i = 1; i < n_inbox_; ++i) {
+    InboxItem cur = inbox_[i];
+    int j = i - 1;
+    while (j >= 0) {
+      const bool cur_u = cur.unread > 0, prev_u = inbox_[j].unread > 0;
+      bool before = false;
+      if (cur_u != prev_u) before = cur_u;
+      else if (cur.last_ts != inbox_[j].last_ts) before = cur.last_ts > inbox_[j].last_ts;
+      if (!before) break;
+      inbox_[j + 1] = inbox_[j];
+      --j;
+    }
+    inbox_[j + 1] = cur;
+  }
+
+  if (inbox_sel_ >= n_inbox_) inbox_sel_ = n_inbox_ ? n_inbox_ - 1 : 0;
+}
+
+void AppUi::openInboxItem(int i) {
+  if (!inbox_ || i < 0 || i >= n_inbox_) return;
+  const InboxItem& it = inbox_[i];
+  if (it.kind == InboxItem::McChan) openChannel(0, it.idx, true);
+  else if (it.kind == InboxItem::MtChan) openChannel(1, it.idx, true);
+  else if (it.kind == InboxItem::McDm && it.idx < n_contacts_) openDm(contacts_[it.idx], true);
+  else if (it.kind == InboxItem::MtDm) openMtDm(it.mt_num, true);
+}
+
+static uint32_t rgb565ToHex(uint16_t v) {
+  const uint32_t r = ((v >> 11) & 0x1F) * 255 / 31;
+  const uint32_t g = ((v >> 5) & 0x3F) * 255 / 63;
+  const uint32_t b = (v & 0x1F) * 255 / 31;
+  return (r << 16) | (g << 8) | b;
+}
+
+void AppUi::buildSettingsGrid(TileGridState& out) const {
+  out = TileGridState{};
+  snprintf(out.header, sizeof(out.header), "Settings");
+  const int base_groups = menu_ ? menu_->groupCount() : 0;
+  const int total = 2 + base_groups;  // 0: Radios, 1: Device Status, 2..: SettingsUi groups
+  const int pages = (total + 5) / 6;
+  out.total_pages = pages < 1 ? 1 : pages;
+  out.page = grid_page_ < 0 ? 0 : (grid_page_ >= out.total_pages ? out.total_pages - 1 : grid_page_);
+  if (menu_ && menu_->changed()) {
+    snprintf(out.status, sizeof(out.status), "Unsaved changes - open any group to Save/Cancel");
+    out.status_hex = 0xFBBF24;
+  } else {
+    snprintf(out.status, sizeof(out.status), "Tap a category tile");
+    out.status_hex = 0x94A3B8;
+  }
+  out.show_back = true;
+  snprintf(out.back_label, sizeof(out.back_label), "Home");
+
+  const int base = out.page * 6;
+  out.count = 0;
+  for (int i = 0; i < 6 && base + i < total; ++i) {
+    const int slot = base + i;
+    TileGridItem& it = out.items[out.count++];
+    if (slot == 0) {
+      snprintf(it.title, sizeof(it.title), "Radios");
+      snprintf(it.subtitle, sizeof(it.subtitle), "MT / MC - US");
+      it.accent_hex = 0x38BDF8;
+    } else if (slot == 1) {
+      snprintf(it.title, sizeof(it.title), "Device Status");
+      snprintf(it.subtitle, sizeof(it.subtitle), "Battery, power");
+      it.accent_hex = 0xFACC15;
+    } else {
+      const int g = slot - 2;
+      const char* gn = menu_->groupName(g);
+      if (std::strncmp(gn, "Keyboard", 8) == 0) snprintf(it.title, sizeof(it.title), "Input");
+      else snprintf(it.title, sizeof(it.title), "%s", gn);
+      snprintf(it.subtitle, sizeof(it.subtitle), "Open");
+      it.accent_hex = rgb565ToHex(menu_->groupColor(g));
+    }
+  }
+  out.selected = (grid_sel_ >= 0 && grid_sel_ < out.count) ? grid_sel_ : 0;
+}
+
+void AppUi::buildMapGrid(TileGridState& out) const {
+  out = TileGridState{};
+  snprintf(out.header, sizeof(out.header), "Map Actions");
+  double lat = 0, lon = 0;
+  if (const_cast<AppUi*>(this)->mapTarget(lat, lon)) {
+    snprintf(out.status, sizeof(out.status), "Center: %.4f, %.4f  (z%d)", lat, lon, map_ ? map_->zoom() : 12);
+    out.status_hex = 0x94A3B8;
+  } else {
+    snprintf(out.status, sizeof(out.status), "No GPS/map position yet");
+    out.status_hex = 0xFBBF24;
+  }
+  out.page = 0;
+  out.total_pages = 1;
+  out.show_back = true;
+  snprintf(out.back_label, sizeof(out.back_label), "Map");
+  out.count = 6;
+  out.selected = (grid_sel_ >= 0 && grid_sel_ < 6) ? grid_sel_ : 0;
+
+  snprintf(out.items[0].title, sizeof(out.items[0].title), "Download");
+  snprintf(out.items[0].subtitle, sizeof(out.items[0].subtitle), "WiFi PNG area");
+  out.items[0].accent_hex = 0x22C55E;
+
+  snprintf(out.items[1].title, sizeof(out.items[1].title), "Center GPS");
+  snprintf(out.items[1].subtitle, sizeof(out.items[1].subtitle), map_follow_ ? "Following" : "Snap to GPS");
+  out.items[1].accent_hex = 0x38BDF8;
+  out.items[1].active = map_follow_;
+
+  snprintf(out.items[2].title, sizeof(out.items[2].title), "Share Loc");
+  snprintf(out.items[2].subtitle, sizeof(out.items[2].subtitle), "Send to chat");
+  out.items[2].accent_hex = 0xA78BFA;
+
+  snprintf(out.items[3].title, sizeof(out.items[3].title), "Save Point");
+  snprintf(out.items[3].subtitle, sizeof(out.items[3].subtitle), "Pin on map");
+  out.items[3].accent_hex = 0xFBBF24;
+
+  const bool rec = track_ && track_->recording();
+  snprintf(out.items[4].title, sizeof(out.items[4].title), rec ? "Stop Track" : "Start Track");
+  snprintf(out.items[4].subtitle, sizeof(out.items[4].subtitle), rec ? "Save GPX" : "Record GPS");
+  out.items[4].accent_hex = rec ? 0xEF4444 : 0x34D399;
+  out.items[4].danger = rec;
+
+  snprintf(out.items[5].title, sizeof(out.items[5].title), "Map Packs");
+  snprintf(out.items[5].subtitle, sizeof(out.items[5].subtitle), "PMTiles");
+  out.items[5].accent_hex = 0xFB923C;
+}
+
+void AppUi::activateGridTile(int idx) {
+  if (map_grid_open_) {
+    map_grid_open_ = false;
+    double lat = 0, lon = 0;
+    const bool have = mapTarget(lat, lon);
+    switch (idx) {
+      case 0:  // Download area
+        openTileDl();
+        break;
+      case 1:  // Center GPS
+        map_follow_ = true;
+        mapCenterSelf();
+        break;
+      case 2:  // Share loc
+        if (have) {
+          share_lat_ = lat;
+          share_lon_ = lon;
+          share_pending_ = true;
+          share_save_ = false;
+          switchTo(ScrInbox);
+        } else {
+          notify("No GPS or map position");
+        }
+        break;
+      case 3:  // Save point
+        if (have && points_) {
+          char lbl[24];
+          snprintf(lbl, sizeof(lbl), "%.4f, %.4f", lat, lon);
+          points_->add(lat, lon, lbl);
+          notify("Point saved on map");
+        } else {
+          notify("No position to save");
+        }
+        break;
+      case 4:  // Start/Stop track
+        if (track_) {
+          if (track_->recording()) { track_->stop(); notify("Track saved"); }
+          else { track_->start(); notify("Track recording"); }
+        }
+        break;
+      case 5:  // Map packs
+        if (maps_panel_) openPanel(maps_panel_);
+        break;
+    }
+    dirty_ = true;
+    return;
+  }
+
+  if (scr_ == ScrTileDl && tile_dl_) {
+    if (tile_dl_->running()) {
+      if (idx == 2) tile_dl_->cancelDownload();
+      dirty_ = true;
+      return;
+    }
+    switch (idx) {
+      case 0: tile_dl_->toggleCenter(); break;
+      case 1: openPicker(PickTileRadius); break;
+      case 2: openPicker(PickTileZoom); break;
+      case 3:
+        if (wifi_panel_) openPanel(wifi_panel_);
+        break;
+      case 4: break;  // Estimate info tile
+      case 5: tile_dl_->startDownload(); break;
+    }
+    dirty_ = true;
+    return;
+  }
+
+  if (scr_ == ScrTracksGrid) {
+    if (idx == 0 && track_) {
+      if (track_->recording()) { track_->stop(); notify("Track saved"); }
+      else if (track_->start()) notify("Recording track");
+      else notify("Tracks need an SD card");
+    } else if (idx == 1 && tracks_panel_) {
+      switchTo(ScrMap);
+      openPanel(tracks_panel_);
+    } else if (idx == 2 && track_) {
+      track_->hide();
+      notify("Track hidden");
+    } else if (idx == 3) {
+      switchTo(ScrMap);
+    }
+    dirty_ = true;
+    return;
+  }
+
+  if (scr_ == ScrSettings && settings_grid_ && menu_) {
+    const int slot = grid_page_ * 6 + idx;
+    if (slot == 0) {
+      radios_sel_ = 0;
+      switchTo(ScrRadios);
+      return;
+    }
+    if (slot == 1) {
+      switchTo(ScrDeviceStatus);
+      return;
+    }
+    const int g = slot - 2;
+    if (g >= 0 && g < menu_->groupCount()) {
+      menu_->openOnlyGroup(g);
+      settings_grid_ = false;
+      dirty_ = true;
+    }
+  }
+}
+
+void AppUi::handleGridKey(char c) {
+  TileGridState st;
+  if (map_grid_open_) buildMapGrid(st);
+  else if (scr_ == ScrTileDl && tile_dl_) tile_dl_->buildGrid(st, grid_sel_);
+  else if (scr_ == ScrTracksGrid) buildTracksGrid(st);
+  else buildSettingsGrid(st);
+
+  if (c == 0x08 || c == 0x7F || c == 0x1B) {
+    if (map_grid_open_) map_grid_open_ = false;
+    else if (scr_ == ScrTileDl) switchTo(ScrMap);
+    else if (scr_ == ScrTracksGrid) switchTo(ScrMore);
+    else goHome();
+    return;
+  }
+  if (c >= '1' && c <= '6') {
+    const int idx = c - '1';
+    if (idx < st.count) activateGridTile(idx);
+    return;
+  }
+  if (c == '\r' || c == '\n') {
+    if (grid_sel_ < st.count) activateGridTile(grid_sel_);
+    return;
+  }
+  int col = grid_sel_ % 3, row = grid_sel_ / 3;
+  if (c == 'a' || c == 'h') {
+    if (col > 0) --col;
+    else if (grid_page_ > 0) { --grid_page_; col = 2; }
+  } else if (c == 'd' || c == 'l') {
+    if (col < 2 && row * 3 + col + 1 < st.count) ++col;
+    else if (grid_page_ + 1 < st.total_pages) { ++grid_page_; col = 0; row = 0; }
+  } else if (c == 'w' || c == 'k') {
+    if (row > 0) --row;
+  } else if (c == 's' || c == 'j') {
+    if (row < 1 && (row + 1) * 3 + col < st.count) ++row;
+  }
+  grid_sel_ = row * 3 + col;
+  if (grid_sel_ >= st.count) grid_sel_ = st.count ? st.count - 1 : 0;
+}
+
+void AppUi::handleGridTrackball(int sx, int sy, bool click) {
+  TileGridState st;
+  if (map_grid_open_) buildMapGrid(st);
+  else if (scr_ == ScrTileDl && tile_dl_) tile_dl_->buildGrid(st, grid_sel_);
+  else if (scr_ == ScrTracksGrid) buildTracksGrid(st);
+  else buildSettingsGrid(st);
+
+  if (sx != 0) {
+    int next = grid_sel_ + (sx > 0 ? 1 : -1);
+    if (next < 0) {
+      if (grid_page_ > 0) { --grid_page_; grid_sel_ = 5; }
+      else grid_sel_ = 0;
+    } else if (next >= st.count) {
+      if (grid_page_ + 1 < st.total_pages) { ++grid_page_; grid_sel_ = 0; }
+      else grid_sel_ = st.count ? st.count - 1 : 0;
+    } else {
+      grid_sel_ = next;
+    }
+  }
+  if (sy != 0) {
+    int next = grid_sel_ + (sy > 0 ? 3 : -3);
+    if (next >= 0 && next < st.count) grid_sel_ = next;
+  }
+  if (click && grid_sel_ < st.count) activateGridTile(grid_sel_);
+}
+
+void AppUi::handleGridTap(int hit) {
+  if (hit == 100 && grid_page_ > 0) {
+    --grid_page_;
+    grid_sel_ = 0;
+  } else if (hit == 102) {
+    ++grid_page_;
+    grid_sel_ = 0;
+  } else if (hit == 101) {
+    if (map_grid_open_) map_grid_open_ = false;
+    else if (scr_ == ScrTileDl) switchTo(ScrMap);
+    else if (scr_ == ScrTracksGrid) switchTo(ScrMore);
+    else goHome();
+  } else if (hit >= 0 && hit < 6) {
+    grid_sel_ = hit;
+    activateGridTile(hit);
+  }
+  dirty_ = true;
+}
+
+// --- Full-Screen Big-Button Picker ---
+
+int AppUi::pickerTotal() const {
+  if (picker_kind_ == PickSettingsEnum && menu_) return menu_->selectedEnumCount();
+  if (picker_kind_ == PickTileRadius) return TileDlUi::kNumRadii;
+  if (picker_kind_ == PickTileZoom) return TileDlUi::kNumZooms;
+  return 0;
+}
+
+void AppUi::openPicker(PickerKind k) {
+  picker_kind_ = k;
+  int cur = 0;
+  if (k == PickSettingsEnum && menu_) cur = menu_->selectedEnumCurrent();
+  else if (k == PickTileRadius && tile_dl_) cur = tile_dl_->radiusIndex();
+  else if (k == PickTileZoom && tile_dl_) cur = tile_dl_->zoomIndex();
+  if (cur < 0) cur = 0;
+  picker_page_ = cur / BigPickerState::kPerPage;
+  picker_slot_ = cur % BigPickerState::kPerPage;
+  dirty_ = true;
+}
+
+void AppUi::buildPickerState(BigPickerState& out) const {
+  out = BigPickerState{};
+  out.total_options = pickerTotal();
+  const int pages = (out.total_options + BigPickerState::kPerPage - 1) / BigPickerState::kPerPage;
+  out.page = picker_page_ < 0 ? 0 : (pages > 0 && picker_page_ >= pages ? pages - 1 : picker_page_);
+  if (picker_kind_ == PickSettingsEnum && menu_) {
+    snprintf(out.title, sizeof(out.title), "%s", menu_->selectedLabel());
+    out.current_idx = menu_->selectedEnumCurrent();
+  } else if (picker_kind_ == PickTileRadius && tile_dl_) {
+    snprintf(out.title, sizeof(out.title), "Select Radius");
+    out.current_idx = tile_dl_->radiusIndex();
+  } else if (picker_kind_ == PickTileZoom && tile_dl_) {
+    snprintf(out.title, sizeof(out.title), "Select Max Zoom");
+    out.current_idx = tile_dl_->zoomIndex();
+  }
+  const int base = out.page * BigPickerState::kPerPage;
+  out.page_count = 0;
+  for (int i = 0; i < BigPickerState::kPerPage && base + i < out.total_options; ++i) {
+    const int g = base + i;
+    out.global_idx[out.page_count] = g;
+    const char* lbl = "";
+    if (picker_kind_ == PickSettingsEnum && menu_) lbl = menu_->selectedEnumOpt(g);
+    else if (picker_kind_ == PickTileRadius) lbl = TileDlUi::radiusLabel(g);
+    else if (picker_kind_ == PickTileZoom) lbl = TileDlUi::zoomLabel(g);
+    snprintf(out.labels[out.page_count], sizeof(out.labels[0]), "%s", lbl ? lbl : "");
+    ++out.page_count;
+  }
+  out.focused_slot = (picker_slot_ >= 0 && picker_slot_ < out.page_count) ? picker_slot_ : 0;
+}
+
+void AppUi::pickerChoose(int global_idx) {
+  if (picker_kind_ == PickSettingsEnum && menu_) menu_->selectEnumOption(global_idx);
+  else if (picker_kind_ == PickTileRadius && tile_dl_) tile_dl_->setRadiusIndex(global_idx);
+  else if (picker_kind_ == PickTileZoom && tile_dl_) tile_dl_->setZoomIndex(global_idx);
+  picker_kind_ = PickNone;
+  dirty_ = true;
+}
+
+void AppUi::handlePickerKey(char c) {
+  BigPickerState st;
+  buildPickerState(st);
+  if (c == 0x08 || c == 0x7F || c == 0x1B) {
+    picker_kind_ = PickNone;
+    return;
+  }
+  if (c >= '1' && c <= '4') {
+    const int s = c - '1';
+    if (s < st.page_count) pickerChoose(st.global_idx[s]);
+    return;
+  }
+  if (c == '\r' || c == '\n') {
+    if (picker_slot_ < st.page_count) pickerChoose(st.global_idx[picker_slot_]);
+    return;
+  }
+  if (c == 'a' || c == 'h') handlePickerTrackball(-1, 0, false);
+  else if (c == 'd' || c == 'l') handlePickerTrackball(1, 0, false);
+  else if (c == 'w' || c == 'k') handlePickerTrackball(0, -1, false);
+  else if (c == 's' || c == 'j') handlePickerTrackball(0, 1, false);
+}
+
+void AppUi::handlePickerTrackball(int sx, int sy, bool click) {
+  BigPickerState st;
+  buildPickerState(st);
+  const int pages = (st.total_options + BigPickerState::kPerPage - 1) / BigPickerState::kPerPage;
+  if (sx != 0) {
+    int next = picker_slot_ + (sx > 0 ? 1 : -1);
+    if (next < 0) {
+      if (picker_page_ > 0) { --picker_page_; picker_slot_ = BigPickerState::kPerPage - 1; }
+      else picker_slot_ = 0;
+    } else if (next >= st.page_count) {
+      if (picker_page_ + 1 < pages) { ++picker_page_; picker_slot_ = 0; }
+      else picker_slot_ = st.page_count ? st.page_count - 1 : 0;
+    } else {
+      picker_slot_ = next;
+    }
+  }
+  if (sy != 0) {
+    int next = picker_slot_ + (sy > 0 ? 2 : -2);
+    if (next >= 0 && next < st.page_count) picker_slot_ = next;
+  }
+  if (click && picker_slot_ < st.page_count) pickerChoose(st.global_idx[picker_slot_]);
+}
+
+void AppUi::handlePickerTap(int hit) {
+  BigPickerState st;
+  buildPickerState(st);
+  const int pages = (st.total_options + BigPickerState::kPerPage - 1) / BigPickerState::kPerPage;
+  if (hit == 100 && picker_page_ > 0) {
+    --picker_page_;
+    picker_slot_ = 0;
+  } else if (hit == 102 && picker_page_ + 1 < pages) {
+    ++picker_page_;
+    picker_slot_ = 0;
+  } else if (hit == 101) {
+    picker_kind_ = PickNone;
+  } else if (hit >= 0 && hit < st.page_count) {
+    pickerChoose(st.global_idx[hit]);
+  }
+  dirty_ = true;
+}
+
+
+// ======================== v2 Screens Logic ========================
+
+void AppUi::leaveV2Screen(Screen old_scr, Screen new_scr) {
+  if (old_scr == ScrRfScan && v2_.rf_scan) {
+    v2_.rf_scan->stop915();
+    v2_.rf_scan->stopWifi();
+  }
+  auto isDet = [](Screen s) {
+    return s == ScrDetector || s == ScrDetectorDetail || s == ScrTrack;
+  };
+  if (isDet(old_scr) && !isDet(new_scr) && v2_.det_mgr) {
+    v2_.det_mgr->stopTrack();
+    v2_.det_mgr->setForeground(false);
+  }
+  det_hold_card_ = -1;
+  det_hold_fired_ = false;
+  det_hold_pct_ = 0;
+}
+
+void AppUi::openMoreTile(int idx) {
+  more_sel_ = (idx >= 0 && idx < 6) ? idx : 0;
+  switch (more_sel_) {
+    case 0:  // Channels
+      switchTo(ScrChannels);
+      break;
+    case 1:  // Share Location on BOTH networks
+      if (v2_.share_location && v2_.share_location()) {
+        notify("Location shared (MT + MC)");
+      } else {
+        notify("No GPS fix to share");
+      }
+      break;
+    case 2:  // GPS & Compass
+      switchTo(ScrGpsCompass);
+      break;
+    case 3:  // Tracks
+      grid_sel_ = 0;
+      grid_page_ = 0;
+      switchTo(ScrTracksGrid);
+      break;
+    case 4:  // RF Scan
+      openRfScan(0);
+      break;
+    case 5:  // Detector
+      openDetector();
+      break;
+  }
+}
+
+void AppUi::openRfScan(int tab) {
+  rf_tab_ = (tab == 1) ? 1 : 0;
+  rf_btn_sel_ = 0;
+  rf_seen_seq_ = 0;
+  switchTo(ScrRfScan);
+  if (v2_.rf_scan) {
+    if (rf_tab_ == 0) {
+      v2_.rf_scan->stopWifi();
+      v2_.rf_scan->start915();
+    } else {
+      v2_.rf_scan->stop915();
+      v2_.rf_scan->startWifi();
+    }
+  }
+}
+
+void AppUi::openDetector() {
+  det_sel_ = 0;
+  det_top_ = 0;
+  switchTo(ScrDetector);
+  if (v2_.det_mgr) v2_.det_mgr->setForeground(true);
+}
+
+void AppUi::openDetectorDetail(uint32_t id_hash) {
+  det_detail_id_ = id_hash;
+  det_detail_btn_ = 0;
+  switchTo(ScrDetectorDetail);
+  if (v2_.det_mgr) v2_.det_mgr->setForeground(true);
+}
+
+void AppUi::openTrack(uint32_t id_hash) {
+  det_detail_id_ = id_hash;
+  track_btn_sel_ = 1;  // Mark spot
+  switchTo(ScrTrack);
+  if (v2_.det_mgr) {
+    v2_.det_mgr->setForeground(true);
+    v2_.det_mgr->startTrack(id_hash);
+  }
+}
+
+void AppUi::buildTracksGrid(TileGridState& out) const {
+  out = TileGridState{};
+  snprintf(out.header, sizeof(out.header), "Tracks");
+  const bool rec = track_ && track_->recording();
+  snprintf(out.status, sizeof(out.status), rec ? "Recording GPS track to SD" : "Record or view saved GPX tracks");
+  out.status_hex = rec ? 0x4ADE80 : 0x94A3B8;
+  out.page = 0;
+  out.total_pages = 1;
+  out.show_back = true;
+  snprintf(out.back_label, sizeof(out.back_label), "More");
+  out.count = 4;
+
+  snprintf(out.items[0].title, sizeof(out.items[0].title), rec ? "Stop Track" : "Start Track");
+  snprintf(out.items[0].subtitle, sizeof(out.items[0].subtitle), rec ? "Save GPX" : "Record GPS");
+  out.items[0].accent_hex = rec ? 0xEF4444 : 0x34D399;
+  out.items[0].danger = rec;
+
+  snprintf(out.items[1].title, sizeof(out.items[1].title), "Saved Tracks");
+  snprintf(out.items[1].subtitle, sizeof(out.items[1].subtitle), "List & map");
+  out.items[1].accent_hex = 0x38BDF8;
+
+  snprintf(out.items[2].title, sizeof(out.items[2].title), "Hide Track");
+  snprintf(out.items[2].subtitle, sizeof(out.items[2].subtitle), "Clear overlay");
+  out.items[2].accent_hex = 0xFBBF24;
+
+  snprintf(out.items[3].title, sizeof(out.items[3].title), "Open Map");
+  snprintf(out.items[3].subtitle, sizeof(out.items[3].subtitle), "View route");
+  out.items[3].accent_hex = 0xA78BFA;
+
+  out.selected = (grid_sel_ >= 0 && grid_sel_ < out.count) ? grid_sel_ : 0;
+}
+
+void AppUi::buildDetectorUi(DetectorUiState& out) const {
+  out = DetectorUiState{};
+  out.scanning = v2_.det_mgr && v2_.det_mgr->scanning();
+  for (int i = 0; i < CatCount; ++i) out.cat_on[i] = det_cat_on_[i];
+  out.chip_scroll_x = det_chip_scroll_;
+  out.held_card = det_hold_card_;
+  out.hold_pct = det_hold_pct_;
+
+  if (!v2_.det_mgr) return;
+  const DetectorStore& st = v2_.det_mgr->store();
+  // Collect filtered indices, sorted: following first, then strongest/newest
+  int idxs[DetectorStore::kMaxRecords];
+  int n = 0;
+  for (int i = 0; i < st.count(); ++i) {
+    const DetRecord& r = st.at(i);
+    if (r.cat < CatCount && det_cat_on_[r.cat]) idxs[n++] = i;
+  }
+  for (int i = 1; i < n; ++i) {
+    const int cur = idxs[i];
+    const DetRecord& rc = st.at(cur);
+    int j = i - 1;
+    while (j >= 0) {
+      const DetRecord& rj = st.at(idxs[j]);
+      bool before = false;
+      if (rc.following != rj.following) before = rc.following;
+      else if (rc.last_seen_ms != rj.last_seen_ms) before = rc.last_seen_ms > rj.last_seen_ms;
+      if (!before) break;
+      idxs[j + 1] = idxs[j];
+      --j;
+    }
+    idxs[j + 1] = cur;
+  }
+  out.total_hits = n;
+  int top = det_top_;
+  if (top > n - 3) top = n > 3 ? n - 3 : 0;
+  if (top < 0) top = 0;
+  const uint32_t now = millis();
+  out.n_cards = 0;
+  for (int k = 0; k < 3 && top + k < n; ++k) {
+    const DetRecord& r = st.at(idxs[top + k]);
+    DetectorCardView& cv = out.cards[out.n_cards++];
+    cv.id_hash = r.id_hash;
+    cv.cat = r.cat;
+    snprintf(cv.name, sizeof(cv.name), "%s", r.label);
+    if (r.following) {
+      const uint32_t mins = (now >= r.first_seen_ms) ? ((now - r.first_seen_ms) / 60000u) : 0;
+      snprintf(cv.detail, sizeof(cv.detail), "Following you %lu min", (unsigned long)mins);
+    } else {
+      snprintf(cv.detail, sizeof(cv.detail), "%s", r.type_str);
+    }
+    cv.rssi = r.last_rssi;
+    cv.age_s = (now >= r.last_seen_ms) ? ((now - r.last_seen_ms) / 1000u) : 0;
+    cv.following = r.following;
+  }
+  out.focused_card = (det_sel_ >= 0 && det_sel_ < out.n_cards) ? det_sel_ : 0;
+}
+
+void AppUi::buildDetectorDetail(DetectorDetailState& out) const {
+  out = DetectorDetailState{};
+  out.focused_btn = det_detail_btn_;
+  if (!v2_.det_mgr) return;
+  const DetRecord* r = v2_.det_mgr->store().findById(det_detail_id_);
+  if (!r) return;
+  const uint32_t now = millis();
+  snprintf(out.name, sizeof(out.name), "%s", r->label);
+  snprintf(out.type_str, sizeof(out.type_str), "%s", r->type_str);
+  snprintf(out.cat_str, sizeof(out.cat_str), "%s", categoryName(r->cat));
+  snprintf(out.conf_str, sizeof(out.conf_str), "%s", confidenceName(r->conf));
+  snprintf(out.mac_str, sizeof(out.mac_str), "%02X:%02X:%02X:%02X:%02X:%02X",
+           r->mac[0], r->mac[1], r->mac[2], r->mac[3], r->mac[4], r->mac[5]);
+  snprintf(out.reason, sizeof(out.reason), "%s", r->reason);
+  out.rssi = r->last_rssi;
+  out.peak_rssi = r->peak_rssi;
+  out.first_age_s = (now >= r->first_seen_ms) ? ((now - r->first_seen_ms) / 1000u) : 0;
+  out.last_age_s = (now >= r->last_seen_ms) ? ((now - r->last_seen_ms) / 1000u) : 0;
+  out.hit_count = r->hit_count;
+  out.travel_m = r->max_travel_m;
+  out.following = r->following;
+}
+
+void AppUi::buildTrackUi(TrackUiState& out) const {
+  out = TrackUiState{};
+  out.focused_btn = track_btn_sel_;
+  if (!v2_.det_mgr) return;
+  out.beep_on = v2_.det_mgr->beepEnabled();
+  const DetRecord* r = v2_.det_mgr->store().findById(v2_.det_mgr->trackedId());
+  if (r) {
+    snprintf(out.name, sizeof(out.name), "%s", r->label);
+    snprintf(out.type_str, sizeof(out.type_str), "%s", r->type_str);
+  }
+  out.est = v2_.det_mgr->trackEstimate();
+  const TrackEstimator& te = v2_.det_mgr->trackEstimator();
+  out.spark_n = te.sparkCount();
+  for (int i = 0; i < out.spark_n; ++i) out.spark[i] = te.sparkAt(i);
+}
+
+void AppUi::handleV2Key(char c) {
+  if (c == 0x08 || c == 0x7F || c == 0x1B) {
+    if (scr_ == ScrRadios || scr_ == ScrDeviceStatus) {
+      settings_grid_ = true;
+      switchTo(ScrSettings);
+    } else if (scr_ == ScrDetectorDetail || scr_ == ScrTrack) {
+      switchTo(ScrDetector);
+    } else if (scr_ == ScrGpsCompass || scr_ == ScrRfScan || scr_ == ScrDetector) {
+      switchTo(ScrMore);
+    } else {
+      goHome();
+    }
+    return;
+  }
+  if (scr_ == ScrMore) {
+    if (c >= '1' && c <= '6') { openMoreTile(c - '1'); return; }
+    if (c == '\r' || c == '\n' || c == ' ') { openMoreTile(more_sel_); return; }
+  } else if (scr_ == ScrDetector) {
+    if (c == 't' || c == 'T' || c == '\r' || c == '\n') {
+      DetectorUiState ds;
+      buildDetectorUi(ds);
+      if (det_sel_ >= 0 && det_sel_ < ds.n_cards) openTrack(ds.cards[det_sel_].id_hash);
+    }
+  } else if (scr_ == ScrTrack) {
+    if (c == 'b' || c == 'B') {
+      if (v2_.det_mgr) v2_.det_mgr->setBeepEnabled(!v2_.det_mgr->beepEnabled());
+    } else if (c == 'm' || c == 'M') {
+      if (v2_.det_mgr && v2_.det_mgr->markSpot()) notify("Spot saved to SD");
+    } else if (c == 'd' || c == 'D') {
+      openDetectorDetail(det_detail_id_);
+    } else if (c == '\r' || c == '\n') {
+      handleV2Tap(track_btn_sel_);
+    }
+  } else if (scr_ == ScrDetectorDetail) {
+    if (c == 't' || c == 'T') openTrack(det_detail_id_);
+    else if (c == '\r' || c == '\n') handleV2Tap(det_detail_btn_);
+  } else if (scr_ == ScrRfScan) {
+    if (c == ' ' || c == 'p' || c == 'P') handleV2Tap(20);
+    else if (c == '\t') openRfScan(rf_tab_ ^ 1);
+    else if (c == '\r' || c == '\n') handleV2Tap(rf_btn_sel_ == 0 ? 20 : 21);
+  } else if (scr_ == ScrRadios) {
+    if (c == '\r' || c == '\n' || c == ' ') handleV2Tap(radios_sel_ == 2 ? 100 : radios_sel_);
+  }
+}
+
+void AppUi::handleV2Trackball(int sx, int sy, bool click) {
+  if (scr_ == ScrMore) {
+    int col = more_sel_ % 3, row = more_sel_ / 3;
+    if (sx != 0) col = (col + (sx > 0 ? 1 : 2)) % 3;
+    if (sy != 0) row = (row + (sy > 0 ? 1 : 1)) % 2;
+    more_sel_ = row * 3 + col;
+    if (click) openMoreTile(more_sel_);
+  } else if (scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus) {
+    if (click) handleV2Key(0x08);
+  } else if (scr_ == ScrRadios) {
+    if (sy != 0) radios_sel_ = (radios_sel_ + (sy > 0 ? 1 : 2)) % 3;
+    if (click) handleV2Tap(radios_sel_ == 2 ? 100 : radios_sel_);
+  } else if (scr_ == ScrRfScan) {
+    if (sx != 0) rf_btn_sel_ ^= 1;
+    if (sy != 0) openRfScan(rf_tab_ ^ 1);
+    if (click) handleV2Tap(rf_btn_sel_ == 0 ? 20 : 21);
+  } else if (scr_ == ScrDetector) {
+    DetectorUiState ds;
+    buildDetectorUi(ds);
+    if (sx != 0) {
+      det_chip_scroll_ += sx * 48;
+      if (det_chip_scroll_ < 0) det_chip_scroll_ = 0;
+      if (det_chip_scroll_ > DetectorScreen::kMaxChipScroll) det_chip_scroll_ = DetectorScreen::kMaxChipScroll;
+    }
+    if (sy != 0 && ds.total_hits > 0) {
+      det_sel_ += (sy > 0 ? 1 : -1);
+      if (det_sel_ < 0) {
+        det_sel_ = 0;
+        if (det_top_ > 0) --det_top_;
+      } else if (det_sel_ >= ds.n_cards) {
+        det_sel_ = ds.n_cards - 1;
+        if (det_top_ + 3 < ds.total_hits) ++det_top_;
+      }
+    }
+    // Single trackball press on focused Detector card opens Track directly!
+    if (click && det_sel_ >= 0 && det_sel_ < ds.n_cards) {
+      openTrack(ds.cards[det_sel_].id_hash);
+    }
+  } else if (scr_ == ScrDetectorDetail) {
+    if (sx != 0 || sy != 0) det_detail_btn_ ^= 1;
+    if (click) handleV2Tap(det_detail_btn_);
+  } else if (scr_ == ScrTrack) {
+    if (sx != 0) track_btn_sel_ = (track_btn_sel_ + (sx > 0 ? 1 : 3)) % 4;
+    if (click) handleV2Tap(track_btn_sel_);
+  }
+}
+
+void AppUi::handleV2Tap(int hit) {
+  if (scr_ == ScrMore) {
+    if (hit == 100) goHome();
+    else if (hit >= 0 && hit < 6) openMoreTile(hit);
+  } else if (scr_ == ScrGpsCompass) {
+    if (hit == 100) switchTo(ScrMore);
+  } else if (scr_ == ScrDeviceStatus) {
+    if (hit == 100) { settings_grid_ = true; switchTo(ScrSettings); }
+  } else if (scr_ == ScrRadios) {
+    if (hit == 100) { settings_grid_ = true; switchTo(ScrSettings); }
+    else if ((hit == 0 || hit == 1) && v2_.toggle_radio) {
+      v2_.toggle_radio(hit);
+      notify("Radio updated (restart to apply)");
+    }
+  } else if (scr_ == ScrRfScan) {
+    if (hit == 10) openRfScan(0);
+    else if (hit == 11) openRfScan(1);
+    else if (hit == 20 && v2_.rf_scan) v2_.rf_scan->setPaused(!v2_.rf_scan->paused());
+    else if (hit == 21) goHome();
+  } else if (scr_ == ScrDetector) {
+    if (hit == 100) goHome();
+    else if (hit >= 10 && hit < 10 + CatCount) {
+      det_cat_on_[hit - 10] = !det_cat_on_[hit - 10];
+      det_top_ = 0;
+      det_sel_ = 0;
+    } else if (hit >= 0 && hit < 3) {
+      // Quick tap opens Details view
+      DetectorUiState ds;
+      buildDetectorUi(ds);
+      if (hit < ds.n_cards) openDetectorDetail(ds.cards[hit].id_hash);
+    }
+  } else if (scr_ == ScrDetectorDetail) {
+    if (hit == 0) openTrack(det_detail_id_);
+    else if (hit == 1) switchTo(ScrDetector);
+  } else if (scr_ == ScrTrack) {
+    if (hit == 50 && v2_.det_mgr) {
+      v2_.det_mgr->setBeepEnabled(!v2_.det_mgr->beepEnabled());
+    } else if (hit == 0 || hit == 3) {
+      if (v2_.det_mgr) v2_.det_mgr->stopTrack();
+      switchTo(ScrDetector);
+    } else if (hit == 1) {
+      if (v2_.det_mgr && v2_.det_mgr->markSpot()) notify("Spot saved to SD");
+      else notify("Insert SD card to save spot");
+    } else if (hit == 2) {
+      openDetectorDetail(det_detail_id_);
+    }
+  }
+  dirty_ = true;
 }
 
 }  // namespace dm

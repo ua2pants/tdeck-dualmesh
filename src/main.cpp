@@ -62,6 +62,10 @@
 #include "ui/tracks_ui.h"
 #include "ui/caches_ui.h"
 #include "ui/maps_ui.h"
+#include "ui/tile_dl_ui.h"
+#include "net/rf_scanner.h"
+#include "net/detector_mgr.h"
+#include <ff.h>
 #include "ui/downloads_ui.h"
 #include "ui/ota_ui.h"
 #include "net/dl.h"
@@ -138,6 +142,14 @@ static dm::TracksUi g_tracks_ui;    // kortets menu > Gemte spor
 static dm::Caches g_caches;         // geocaches from /dualmesh/caches/*.gpx
 static dm::CachesUi g_caches_ui;    // kortets menu > Geocaches
 static dm::MapsUi g_maps_ui;        // kortets menu > Kortpakker
+static dm::TileDlUi g_tile_dl;
+static dm::RfScanner g_rf_scan;
+static dm::DetectorMgr g_det_mgr;
+static volatile int16_t g_mt_last_rssi = 0, g_mc_last_rssi = 0;
+static volatile int8_t g_mt_last_snr_q4 = 0, g_mc_last_snr_q4 = 0;
+static volatile bool g_mt_has_rx = false, g_mc_has_rx = false;
+static bool g_ble_was_mc = false, g_ble_was_mt = false;
+static void homeInfo(dm::AppUi::HomeInfo& out);
 // Download from GitHub (Settings): keyboard layouts, languages, map packs and firmware updates.
 static dm::DownloadsUi g_dl_kbd, g_dl_lang, g_dl_maps;
 static dm::OtaUi g_ota_ui;
@@ -213,11 +225,11 @@ static void keymapApply() {
 }
 
 static LoRaProfile meshtasticFromSettings() {
-  const mt::RegionInfo* r = mt::regionByName(setting("meshtastic_region", "EU_868"));
+  const mt::RegionInfo* r = mt::regionByName(setting("meshtastic_region", "US"));
   if (!r || !r->listed) {
     dm::DLOG.printf("[RADIO] unknown Meshtastic region '%s' - using EU_868\n",
                   setting("meshtastic_region", ""));
-    r = mt::region(mt::Region::EU_868);
+    r = mt::region(mt::Region::US);
   }
   const mt::PresetInfo* p = mt::presetByName(setting("meshtastic_preset", ""));
   if (!p || !mt::regionAllowsPreset(r->id, p->id)) {
@@ -278,11 +290,11 @@ static LoRaProfile meshcoreFromSettings() {
     return mc::makeProfile(f, bw, uint8_t(sf), uint8_t(cr));
   }
   if (*custom) dm::DLOG.printf("[RADIO] meshcore_custom '%s' is invalid - ignored\n", custom);
-  const mc::PresetInfo* p = mc::findPreset(setting("meshcore_preset", "EU/UK (Narrow)"));
+  const mc::PresetInfo* p = mc::findPreset(setting("meshcore_preset", "USA"));
   if (!p) {
     dm::DLOG.printf("[RADIO] unknown MeshCore preset '%s' - using EU/UK (Narrow)\n",
                   setting("meshcore_preset", ""));
-    p = mc::findPreset("EU/UK (Narrow)");
+    p = mc::findPreset("USA");
   }
   if (p->deprecated) dm::DLOG.printf("[RADIO] WARNING: MeshCore preset '%s' is deprecated\n", p->title);
   snprintf(g_radio_desc[1], sizeof(g_radio_desc[1]), "%s", p->title);
@@ -294,7 +306,7 @@ static uint8_t mcPathHashSize() {
   const int v = g_store.getInt("meshcore_path_hash", 0);
   if (v >= 1 && v <= 3) return uint8_t(v);
   if (!*setting("meshcore_custom", "")) {
-    const mc::PresetInfo* p = mc::findPreset(setting("meshcore_preset", "EU/UK (Narrow)"));
+    const mc::PresetInfo* p = mc::findPreset(setting("meshcore_preset", "USA"));
     if (p && p->path_hash_size >= 1 && p->path_hash_size <= 3) return p->path_hash_size;
   }
   return 1;
@@ -372,7 +384,17 @@ static bool g_spi_ok = false;
 
 struct Router : IPacketSink {
   void onPacket(const RxPacket& p) override {
-    if (p.net_mask & netBit(NetId::MeshCore)) g_mc_radio.pushRx(p);
+    if (p.net_mask & netBit(NetId::MeshCore)) {
+      g_mc_radio.pushRx(p);
+      g_mc_last_rssi = p.rssi_dbm;
+      g_mc_last_snr_q4 = p.snr_q4;
+      g_mc_has_rx = true;
+    }
+    if (p.net_mask & netBit(NetId::Meshtastic)) {
+      g_mt_last_rssi = p.rssi_dbm;
+      g_mt_last_snr_q4 = p.snr_q4;
+      g_mt_has_rx = true;
+    }
     LogPkt l{};
     l.net_mask = p.net_mask;
     l.group = p.group;
@@ -988,6 +1010,8 @@ static void radioTask(void*) {
   if (g_mc_on) g_mc_profile = sched.addProfile(mc);
   g_mc_freq_hz = mc.freq_hz;
   g_mt_freq_hz = mt.freq_hz;
+  g_rf_scan.setRadioTaskHandle(g_radio_task);
+  g_rf_scan.setPresetFreqs(mt.freq_hz, mc.freq_hz);
   dm::DLOG.printf("[RADIO] networks: MeshCore %s, Meshtastic %s\n", g_mc_on ? "ON" : "OFF", g_mt_on ? "ON" : "OFF");
   if (!sched.start()) {
     dm::DLOG.println("[ERROR] scheduler start failed");
@@ -1000,6 +1024,23 @@ static void radioTask(void*) {
 
   for (;;) {
     uint32_t bits = 0;
+    // RF Scan 915 MHz mode: cleanly pause scheduler (no TX), sweep 902-928 MHz, resume immediately on stop or SOS.
+    if (g_rf_scan.active915() && !g_sos) {
+      if (!sched.paused()) {
+        hal.stopTimer();
+        sched.pause();
+        g_rf_scan.setRadioInScan(true);
+      }
+      if (!g_rf_scan.paused()) {
+        g_rf_scan.runSweepStepFromRadioTask(hal, g_sos);
+      }
+      xTaskNotifyWait(0, 0xFFFFFFFFu, &bits, pdMS_TO_TICKS(g_rf_scan.paused() ? 60 : 10));
+      continue;
+    } else if (sched.paused()) {
+      hal.standby();
+      sched.resume();
+      g_rf_scan.setRadioInScan(false);
+    }
     // Only one network: the radio listens constantly, so wake every 250 ms and take a noise sample.
     const bool one_net = g_mc_on != g_mt_on;
     xTaskNotifyWait(0, 0xFFFFFFFFu, &bits, one_net ? pdMS_TO_TICKS(250) : portMAX_DELAY);
@@ -1632,6 +1673,10 @@ static void sosBegin() {
 
 static void sosSet(bool on) {
   if (on == g_sos) return;
+  if (on) {
+    g_rf_scan.emergencyStopForSos();
+    g_rf_scan.stopWifi();
+  }
   g_sos = on;
   g_store.setInt("sos_active", on ? 1 : 0);
   g_store.save();
@@ -2123,6 +2168,7 @@ static const char* onMenuAction(const char* key) {
     g_ui.openPanel(&g_report_ui);
     return nullptr;
   }
+  if (!strcmp(key, ">dl_area")) { g_ui.openTileDl(); return nullptr; }
   if (strcmp(key, ">dl_keyboards") == 0 || strcmp(key, ">dl_lang") == 0 || strcmp(key, ">dl_maps") == 0 ||
       strcmp(key, ">ota") == 0) {
     if (WiFi.status() != WL_CONNECTED) return "Needs WiFi (Settings > WiFi)";
@@ -2611,6 +2657,7 @@ static void onMenuSaved(bool restart) {
   g_ui.applySettings(uiSettingsFromStore());
   g_msgs.setDayLimits(g_store.getInt("msgs_days_channel", 0), g_store.getInt("msgs_days_dm", 0));
   g_track.setFilter(int(g_store.getInt("track_interval_s", 5)), int(g_store.getInt("track_min_m", 10)));
+  g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
   advertsReschedule();
   if (dm::DLOG.debug() != (g_store.getInt("debug_log", 0) != 0)) {
     dm::DLOG.setDebug(g_store.getInt("debug_log", 0) != 0);
@@ -2778,6 +2825,110 @@ static void startNets() {
     g_ui.showOnMap(g_map.centerLat(), g_map.centerLon());
   });
   g_ui.setMapsPanel(&g_maps_ui);
+  g_ui.setWifiPanel(&g_wifi_ui);
+  g_tile_dl.begin(&g_map, &g_gps, &g_wifi, &g_store);
+  g_ui.setTileDlUi(&g_tile_dl);
+  g_ui.setHomeInfoFn(homeInfo);
+
+  auto pauseNetForDet = []() {
+    g_ble_was_mc = g_ble.started();
+    g_ble_was_mt = g_mt_app;
+    if (g_ble_was_mc) g_ble.end();
+    if (g_ble_was_mt) g_mt_ble.setPaused(true);
+    if (g_tile_dl.running()) g_tile_dl.cancelDownload();
+  };
+  auto resumeNetForDet = []() {
+    if (g_ble_was_mc) {
+      char nm[48];
+      snprintf(nm, sizeof(nm), "MeshCore-%s", g_mc_node.nodeName());
+      g_ble.begin(nm, blePin());
+    }
+    if (g_ble_was_mt) g_mt_ble.setPaused(false);
+  };
+  g_det_mgr.begin(&g_gps, &g_store, pauseNetForDet, resumeNetForDet);
+  g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
+
+  dm::AppUi::V2Callbacks v2{};
+  v2.rf_scan = &g_rf_scan;
+  v2.det_mgr = &g_det_mgr;
+  v2.share_location = []() -> bool {
+    int32_t la = 0, lo = 0, alt = 0;
+    uint32_t age = 0;
+    if (!g_gps.lastPosition(la, lo, alt, age)) return false;
+    bool ok = false;
+    if (g_mc_started && g_mc_radio.txEnabled()) {
+      ok = g_mc_node.sendAdvert() || ok;
+    }
+    if (g_chan_scan.mtChannelCount() > 0) {
+      uint8_t buf[255];
+      const size_t n = dm::mt_tx::buildPosition(g_chan_scan.mtChannel(0), la, lo, alt,
+                                                dm::wallclock::now(), 32, 3, buf, sizeof(buf));
+      if (n && mtSend(buf, n)) ok = true;
+    }
+    return ok;
+  };
+  v2.get_gps = [](dm::GpsCompassState& out) {
+    out = dm::GpsCompassState{};
+    out.enabled = g_gps.enabled();
+    const dm::GpsFix& f = g_gps.fix();
+    out.fix = (g_gps.state() == dm::Gps::State::Fix);
+    out.lat_e7 = f.lat_e7;
+    out.lon_e7 = f.lon_e7;
+    out.alt_dm = f.alt_dm;
+    out.sats = f.sats;
+    out.speed_kmh = f.speed_kmh_x10 / 10.0f;
+    out.course_deg = f.course_x10 / 10.0f;
+    out.age_s = (f.fix_ms > 0) ? ((millis() - f.fix_ms) / 1000u) : 0;
+  };
+  v2.get_radios = [](dm::RadiosState& out) {
+    out = dm::RadiosState{};
+    out.mt_on = g_store.getInt("meshtastic_enabled", 1) != 0;
+    out.mc_on = g_store.getInt("meshcore_enabled", 1) != 0;
+    snprintf(out.mt_desc, sizeof(out.mt_desc), "%s (%.3f MHz)", g_radio_desc[0], g_mt_freq_hz / 1e6);
+    snprintf(out.mc_desc, sizeof(out.mc_desc), "%s (%.3f MHz)", g_radio_desc[1], g_mc_freq_hz / 1e6);
+    out.mt_has_rx = g_mt_has_rx;
+    out.mt_rssi = g_mt_last_rssi;
+    out.mt_snr = g_mt_last_snr_q4 / 4.0f;
+    out.mc_has_rx = g_mc_has_rx;
+    out.mc_rssi = g_mc_last_rssi;
+    out.mc_snr = g_mc_last_snr_q4 / 4.0f;
+  };
+  v2.toggle_radio = [](int idx) {
+    const char* key = (idx == 0) ? "meshtastic_enabled" : "meshcore_enabled";
+    const bool cur = g_store.getInt(key, 1) != 0;
+    g_store.setInt(key, cur ? 0 : 1);
+    g_store.save();
+  };
+  v2.get_dev_status = [](dm::DeviceStatusState& out) {
+    out = dm::DeviceStatusState{};
+    const float v = batteryVolts();
+    out.batt_v = v;
+    int pct = int((v - 3.30f) / (4.18f - 3.30f) * 100.0f);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    out.batt_pct = pct;
+    snprintf(out.power_src, sizeof(out.power_src), "%s", usbText(usbSource()));
+    out.sd_ok = g_store.mounted();
+    if (out.sd_ok) {
+      FATFS* fs = nullptr;
+      DWORD fre_clust = 0;
+      if (f_getfree("0:", &fre_clust, &fs) == FR_OK && fs) {
+        const uint64_t total_sec = uint64_t(fs->n_fatent - 2) * fs->csize;
+        const uint64_t free_sec = uint64_t(fre_clust) * fs->csize;
+        out.sd_free_mb = uint32_t((free_sec * 512ull) / (1024ull * 1024ull));
+        out.sd_total_mb = uint32_t((total_sec * 512ull) / (1024ull * 1024ull));
+      }
+    }
+    snprintf(out.wifi_str, sizeof(out.wifi_str), "%s",
+             g_wifi.state() == dm::WifiMgr::State::Connected ? "Connected" :
+             g_wifi.enabled() ? "On" : "Off");
+    snprintf(out.bt_str, sizeof(out.bt_str), "%s",
+             (g_ble.connected() || (g_mt_app && g_mt_ble.connected())) ? "Connected" :
+             (g_ble.started() || g_mt_app) ? "On" : "Off");
+    out.uptime_s = millis() / 1000u;
+    snprintf(out.fw_ver, sizeof(out.fw_ver), "%s", DM_FW_VERSION);
+  };
+  g_ui.setV2Callbacks(v2);
   // Download from GitHub: after installation/deletion layouts, languages or map packs are reloaded.
   auto dlChanged = [](dm::DownloadsUi::Kind k, const char* id, bool installed) {
     if (k == dm::DownloadsUi::Kind::Keyboards) {
@@ -2910,6 +3061,21 @@ static void onCryptoMode(sdcrypt::Mode m) {
 
 static const char* tlsBusyReason();  // below (one TLS connection at a time)
 
+
+static void homeInfo(dm::AppUi::HomeInfo& out) {
+  const char* nm = setting("meshcore_name", "");
+  if (nm && *nm) {
+    snprintf(out.node_name, sizeof(out.node_name), "%s", nm);
+  } else {
+    snprintf(out.node_name, sizeof(out.node_name), "DualMesh");
+  }
+  out.gps_enabled = g_gps.enabled();
+  out.gps_fix = g_gps.state() == dm::Gps::State::Fix;
+  out.gps_sats = out.gps_fix ? g_gps.fix().sats : 0;
+  out.mt_active = g_mt_on;
+  out.mc_active = g_mc_on;
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(pin::POWER_ON, OUTPUT);
@@ -2968,11 +3134,12 @@ void setup() {
       //    the Danish guide zyberdata.dk/meshtastic-denmark points to LongFast).
       //  MeshCore: "EU/UK (Narrow)" 869.618 MHz / 62.5 kHz / SF8 / CR8 (meshguide.dk,
       //    meshview.dk, brugtgrej.dk/meshcore).
-      defaultSetting("meshtastic_region", "EU_868");
+      defaultSetting("meshtastic_region", "US");
       defaultSetting("meshtastic_preset", "LONG_FAST");
       defaultSetting("meshtastic_channel", "");
       defaultSetting("meshtastic_slot", "0");
-      defaultSetting("meshcore_preset", "EU/UK (Narrow)");
+      defaultSetting("meshcore_preset", "USA");
+      defaultSetting("map_tile_url", "");
       defaultSetting("meshcore_custom", "");
       defaultSetting("meshcore_name", "");
       defaultSetting("meshtastic_short_name", "");
@@ -3478,7 +3645,10 @@ void loop() {
     mt_tx_logged = g_mt_tx_done;
     dm::DLOG.dbg("[MT] packet sent (%lu in all)\n", (unsigned long)mt_tx_logged);
   }
-  if (g_disp_ok) g_ui.tick();  // draws only what changed
+  if (g_disp_ok) g_ui.tick();
+  g_tile_dl.tick();  // draws only what changed
+  g_rf_scan.tickWifi();
+  g_det_mgr.tick();
   dm::DLOG.flush();             // at most every 30 s (or at 16 KB)
   if (g_dl_test) {  // monitor G
     char m[80];

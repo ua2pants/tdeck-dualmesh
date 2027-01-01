@@ -39,7 +39,9 @@ class MapView {
   const PmTiles* pack(int i) const { return packs_[i]; }  // the header's information (name, zoom, ...)
   void goToPack(int i);       // center on the pack (its center and zoom)
   bool removePack(int i);     // delete the file from SD and find the packs again
-  bool hasMaps() const { return n_packs_ > 0; }
+  bool hasMaps() const { return n_packs_ > 0 || has_tiles_; }
+  bool hasLooseTiles() const { return has_tiles_; }
+  void invalidateTiles();
   int minZoom() const { return min_z_; }
   int maxZoom() const { return max_z_; }
 
@@ -81,6 +83,7 @@ class MapView {
 
   PmTiles** packs_ = nullptr;  // kMaxPacks pladser i PSRAM
   int n_packs_ = 0;
+  bool has_tiles_ = false;
   int open_[kOpen] = {-1, -1, -1, -1};
   uint32_t open_used_[kOpen] = {};
   int min_z_ = 0, max_z_ = 0;

@@ -33,9 +33,16 @@
 #include "map/map_view.h"
 #include "ui/panel.h"
 #include "ui/settings_ui.h"
+#include "ui/home_screen.h"
 #include "ui/status_display.h"
+#include "ui/tile_dl_ui.h"
+#include "ui/tile_grid.h"
+#include "ui/v2_screens.h"
 
 namespace dm {
+
+class RfScanner;
+class DetectorMgr;
 
 class AppUi {
  public:
@@ -90,6 +97,30 @@ class AppUi {
   // Short message (as after sending), e.g. when a background download is done.
   void notify(const char* msg);
   void setMapsPanel(Panel* p) { maps_panel_ = p; }
+  void setWifiPanel(Panel* p) { wifi_panel_ = p; }
+  struct V2Callbacks {
+    bool (*share_location)() = nullptr;
+    void (*get_gps)(GpsCompassState& out) = nullptr;
+    void (*get_radios)(RadiosState& out) = nullptr;
+    void (*toggle_radio)(int idx) = nullptr;
+    void (*get_dev_status)(DeviceStatusState& out) = nullptr;
+    RfScanner* rf_scan = nullptr;
+    DetectorMgr* det_mgr = nullptr;
+  };
+  void setV2Callbacks(const V2Callbacks& cb) { v2_ = cb; }
+  void setTileDlUi(TileDlUi* t) { tile_dl_ = t; }
+  void openTileDl();
+  struct HomeInfo {
+    char node_name[32] = "";
+    bool gps_enabled = false;
+    bool gps_fix = false;
+    uint8_t gps_sats = 0;
+    bool mt_active = true;
+    bool mc_active = true;
+  };
+  using HomeInfoFn = void (*)(HomeInfo& out);
+  void setHomeInfoFn(HomeInfoFn f) { home_info_fn_ = f; }
+  void goHome();
   void setCaches(Caches* c, Panel* list) {
     caches_ = c;
     caches_panel_ = list;
@@ -152,7 +183,7 @@ class AppUi {
 
  private:
   // The tabs are ScrChannels..ScrSettings in that order (Channel | Contact | Map | Settings).
-  enum Screen : uint8_t { ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
+  enum Screen : uint8_t { ScrHome, ScrMore, ScrGpsCompass, ScrRadios, ScrDeviceStatus, ScrRfScan, ScrDetector, ScrDetectorDetail, ScrTrack, ScrTracksGrid, ScrInbox, ScrTileDl, ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
   // Kortet (fase 7).
   MapView* map_ = nullptr;
   MapMarkersFn markers_ = nullptr;
@@ -174,6 +205,28 @@ class AppUi {
   Caches* caches_ = nullptr;       // geocaches (points and navigation on the map)
   Panel* caches_panel_ = nullptr;  // "Geocaches" (kortets menu)
   Panel* maps_panel_ = nullptr;    // "Kortpakker" (kortets menu)
+  Panel* wifi_panel_ = nullptr;    // Wi-Fi settings panel (shortcut from Download area)
+  TileDlUi* tile_dl_ = nullptr;
+  V2Callbacks v2_;
+  int more_sel_ = 0;
+  int radios_sel_ = 0;
+  int rf_tab_ = 0;
+  int rf_btn_sel_ = 0;
+  uint32_t rf_seen_seq_ = 0;
+  bool det_cat_on_[CatCount] = {true, true, true, true, true};
+  int det_chip_scroll_ = 0;
+  int det_sel_ = 0;
+  int det_top_ = 0;
+  int det_hold_card_ = -1;
+  uint32_t det_hold_start_ms_ = 0;
+  bool det_hold_fired_ = false;
+  uint8_t det_hold_pct_ = 0;
+  uint32_t det_detail_id_ = 0;
+  int det_detail_btn_ = 0;
+  int track_btn_sel_ = 1;
+  uint32_t det_seen_ver_ = 0;
+  uint32_t v2_last_redraw_ms_ = 0;    // On-device Wi-Fi PNG tile downloader
+  HomeInfoFn home_info_fn_ = nullptr;
   void (*power_fn_)(bool screen_on) = nullptr;
   uint32_t caches_seen_ = 0;
   bool mapTarget(double& lat, double& lon);  // the crosshair (or GPS when the map follows)
@@ -351,7 +404,71 @@ class AppUi {
   char tgt_name_[32] = "";
   uint32_t last_unread_ = 0;  // total number of unread (wakes the screen when it increases)
 
-  Screen scr_ = ScrChannels;  // start in the Channel list (22 Nov 2026); ScrChat is a subpage
+  Screen scr_ = ScrHome;      // start on the 3x2 icon-grid Home Screen
+  int home_sel_ = 0;          // 0..5 focused tile on Home Screen
+  bool home_hold_fired_ = false;
+  bool contacts_nodes_mode_ = false;  // true when opened from Nodes tile, false from Contacts tile
+  uint32_t last_home_ms_ = 0;
+  void openHomeTile(int idx);
+  void openMoreTile(int idx);
+  void openRfScan(int tab = 0);
+  void openDetector();
+  void openDetectorDetail(uint32_t id_hash);
+  void openTrack(uint32_t id_hash);
+  void leaveV2Screen(Screen old_scr, Screen new_scr);
+  void buildTracksGrid(TileGridState& out) const;
+  void buildDetectorUi(DetectorUiState& out) const;
+  void buildDetectorDetail(DetectorDetailState& out) const;
+  void buildTrackUi(TrackUiState& out) const;
+  void handleV2Key(char c);
+  void handleV2Trackball(int sx, int sy, bool click);
+  void handleV2Tap(int hit);
+  void handleHomeKey(char c);
+
+  // Combined Messages Inbox (MT + MC channels and active DMs)
+  struct InboxItem {
+    enum Kind : uint8_t { McChan, MtChan, McDm, MtDm };
+    Kind kind = McChan;
+    int idx = 0;
+    uint32_t mt_num = 0;
+    uint32_t unread = 0;
+    uint32_t last_ts = 0;
+    bool is_mc = true;
+    char conv[20] = "";
+    char name[36] = "";
+    char preview[48] = "";
+  };
+  static constexpr int kMaxInbox = 48;
+  InboxItem* inbox_ = nullptr;  // PSRAM
+  int n_inbox_ = 0, inbox_sel_ = 0;
+  void refreshInbox();
+  void openInboxItem(int i);
+  void lvDrawInbox();
+  void lvScrollInbox(int dir);
+
+  // Big-Tile Grids (Settings categories, Map actions, Download area) & Full-Screen Big-Button Picker
+  bool settings_grid_ = true;
+  int grid_sel_ = 0;
+  int grid_page_ = 0;
+  bool map_grid_open_ = false;
+  void buildSettingsGrid(TileGridState& out) const;
+  void buildMapGrid(TileGridState& out) const;
+  void activateGridTile(int idx);
+  void handleGridKey(char c);
+  void handleGridTrackball(int step_x, int step_y, bool click);
+  void handleGridTap(int hit);
+
+  enum PickerKind : uint8_t { PickNone, PickSettingsEnum, PickTileRadius, PickTileZoom };
+  PickerKind picker_kind_ = PickNone;
+  int picker_page_ = 0;
+  int picker_slot_ = 0;
+  void openPicker(PickerKind k);
+  void buildPickerState(BigPickerState& out) const;
+  int pickerTotal() const;
+  void pickerChoose(int global_idx);
+  void handlePickerKey(char c);
+  void handlePickerTrackball(int step_x, int step_y, bool click);
+  void handlePickerTap(int hit);
   // Navigation (22. nov 2026): fanelinjen -> liste -> chat.
   static constexpr int kTabs = 4;      // Kanal | Kontakt | Kort | Indst. (kFirstTab..ScrSettings)
   bool tab_focus_ = false;             // the cursor is in the tab bar

@@ -1,13 +1,11 @@
+# Custom fork: disabled. GitHub Pages is served directly from /docs on main, which holds the custom flash page and firmware.
 # SPDX-License-Identifier: MIT
 # GitHub Pages on changes in docs/ on main: the bug report page, the flash page and the firmware from
 # the latest release (so the flash page always has a firmware, also when only the pages change).
 name: Pages
 
 on:
-  push:
-    branches: [main]
-    paths: ["docs/**", ".github/workflows/pages.yml"]
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions:
   contents: read

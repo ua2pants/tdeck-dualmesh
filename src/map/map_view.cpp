@@ -18,6 +18,7 @@ namespace dm {
 
 namespace {
 constexpr const char* kDir = "/sd/dualmesh/maps";
+constexpr const char* kTilesDir = "/sd/dualmesh/maps/tiles";
 constexpr double kPi = 3.14159265358979323846;
 
 double worldSize(int z) { return double(MapView::kTile) * double(1u << z); }
@@ -90,15 +91,33 @@ void MapView::scan(bool sd) {
                   (unsigned long)(p->fileSize() / 1024));
   }
   closedir(d);
-  DLOG.printf("[MAP] %d map pack(s) in %s (at most %d open at a time)\n", n_packs_, kDir, kOpen);
-  if (!n_packs_) {
+  has_tiles_ = false;
+  if (DIR* td = opendir(kTilesDir)) {
+    while (struct dirent* e = readdir(td)) {
+      if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+      char* end = nullptr;
+      const long z = strtol(e->d_name, &end, 10);
+      if (end && *end == 0 && z >= 0 && z <= 18) {
+        has_tiles_ = true;
+        if (int(z) < min_z_) min_z_ = int(z);
+        if (int(z) > max_z_) max_z_ = int(z);
+      }
+    }
+    closedir(td);
+  }
+  DLOG.printf("[MAP] %d map pack(s)%s in %s (at most %d open at a time)\n", n_packs_,
+              has_tiles_ ? " + PNG tiles" : "", kDir, kOpen);
+  if (!n_packs_ && !has_tiles_) {
     min_z_ = max_z_ = 0;
     return;
   }
-  if (!centered_) {  // start at the first pack's center
+  if (!centered_ && n_packs_ > 0) {  // start at the first pack's center
     z_ = packs_[0]->centerZoom();
     if (z_ < min_z_ || z_ > max_z_) z_ = (min_z_ + max_z_) / 2;
     setCenter(packs_[0]->centerLat(), packs_[0]->centerLon());
+  } else if (has_tiles_) {
+    if (z_ < min_z_) z_ = min_z_;
+    if (z_ > max_z_) z_ = max_z_;
   }
   ++version_;
 }
@@ -149,8 +168,13 @@ double MapView::centerLat() const {
   return 180.0 / kPi * std::atan(0.5 * (std::exp(n) - std::exp(-n)));
 }
 
+void MapView::invalidateTiles() {
+  for (Slot& s : cache_) s.z = -1;
+  ++version_;
+}
+
 void MapView::setZoom(int z) {
-  if (n_packs_) {
+  if (hasMaps()) {
     if (z < min_z_) z = min_z_;
     if (z > max_z_) z = max_z_;
   }
@@ -211,6 +235,34 @@ const uint16_t* MapView::tile(int z, int32_t x, int32_t y, int& state) {
 }
 
 bool MapView::load(Slot& s) {
+  // Check loose PNG tiles first (/sd/dualmesh/maps/tiles/{z}/{x}/{y}.png).
+  if (has_tiles_) {
+    char tpath[96];
+    snprintf(tpath, sizeof(tpath), "%s/%d/%ld/%ld.png", kTilesDir, int(s.z), (long)s.x, (long)s.y);
+    if (FILE* f = fopen(tpath, "rb")) {
+      fseek(f, 0, SEEK_END);
+      const long sz = ftell(f);
+      fseek(f, 0, SEEK_SET);
+      if (sz > 64 && sz <= 512 * 1024) {
+        uint8_t* data = static_cast<uint8_t*>(
+            heap_caps_malloc(size_t(sz), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (data) {
+          const size_t n = fread(data, 1, size_t(sz), f);
+          fclose(f);
+          if (!s.px)
+            s.px = static_cast<uint16_t*>(
+                heap_caps_malloc(kTile * kTile * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+          const bool ok = n == size_t(sz) && s.px && png::decode565(data, n, s.px, kTile, kTile);
+          heap_caps_free(data);
+          if (ok) return true;
+        } else {
+          fclose(f);
+        }
+      } else {
+        fclose(f);
+      }
+    }
+  }
   // The tile's area in degrees: only packs that cover it are opened and asked.
   const double n = double(1u << s.z);
   const double lon0 = s.x / n * 360.0 - 180.0, lon1 = (s.x + 1) / n * 360.0 - 180.0;
