@@ -98,7 +98,7 @@ class OtaUi : public Panel {
       v.add(PanelRow::Info, color::Yellow, file_);
       PanelRow* r = v.add(PanelRow::Item, color::White, "Restart now");
       if (r) r->sel = true;
-      snprintf(v.note, sizeof(v.note), "Open the launcher the way you did to install DualMesh");
+      snprintf(v.note, sizeof(v.note), "Open the launcher to install T.A.S.K. Deck");
       snprintf(v.hint, sizeof(v.hint), "Click: restart   Backspace: back");
       return;
     }

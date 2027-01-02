@@ -98,6 +98,8 @@ struct AppUi::LvChat {
   DetectorScreen detector;
   DetectorDetailScreen det_detail;
   TrackScreen track;
+  UsStatePickerScreen us_states;
+  UsStatePacksScreen us_packs;
   // Combined Messages Inbox (large 2-line rows)
   lv_obj_t* ilist = nullptr;
   lv_obj_t* irow[kIRows] = {};
@@ -848,6 +850,8 @@ void AppUi::lvBuildChat() {
   c->detector.build(c->scr);   regV2(c->detector.root());
   c->det_detail.build(c->scr); regV2(c->det_detail.root());
   c->track.build(c->scr);      regV2(c->track.root());
+  c->us_states.build(c->scr);  regV2(c->us_states.root());
+  c->us_packs.build(c->scr);   regV2(c->us_packs.root());
 
 }
 
@@ -1265,7 +1269,7 @@ void AppUi::lvDrawChat(bool force) {
   const bool pnl = lv_panel_;
   const bool show_picker = !pnl && picker_kind_ != PickNone;
   const bool show_grid = !pnl && !show_picker &&
-                         (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid ||
+                         (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || scr_ == ScrMapDlMenu ||
                           (scr_ == ScrSettings && settings_grid_));
   const bool show_home = !pnl && !show_picker && !show_grid && scr_ == ScrHome;
   const bool show_more = !pnl && !show_picker && !show_grid && scr_ == ScrMore;
@@ -1276,6 +1280,8 @@ void AppUi::lvDrawChat(bool force) {
   const bool show_det  = !pnl && !show_picker && !show_grid && scr_ == ScrDetector;
   const bool show_dd   = !pnl && !show_picker && !show_grid && scr_ == ScrDetectorDetail;
   const bool show_trk  = !pnl && !show_picker && !show_grid && scr_ == ScrTrack;
+  const bool show_uss  = !pnl && !show_picker && !show_grid && scr_ == ScrUsStates;
+  const bool show_usp  = !pnl && !show_picker && !show_grid && scr_ == ScrUsStatePacks;
 
   auto setVis = [](lv_obj_t* o, bool on) {
     if (!o) return;
@@ -1293,7 +1299,23 @@ void AppUi::lvDrawChat(bool force) {
   setVis(c->detector.root(), show_det);
   setVis(c->det_detail.root(), show_dd);
   setVis(c->track.root(), show_trk);
+  setVis(c->us_states.root(), show_uss);
+  setVis(c->us_packs.root(), show_usp);
 
+  if (show_uss) {
+    UsStatePickerState st{};
+    buildUsStatesUi(st);
+    c->us_states.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_usp) {
+    UsStatePacksState st{};
+    buildUsStatePacksUi(st);
+    c->us_packs.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
   if (show_more) { c->more.setSelected(more_sel_); if (force) lv_obj_invalidate(c->scr); return; }
   if (show_gps) {
     GpsCompassState gs{};
@@ -1374,6 +1396,7 @@ void AppUi::lvDrawChat(bool force) {
     if (map_grid_open_) buildMapGrid(gs);
     else if (scr_ == ScrTileDl && tile_dl_) tile_dl_->buildGrid(gs, grid_sel_);
     else if (scr_ == ScrTracksGrid) buildTracksGrid(gs);
+    else if (scr_ == ScrMapDlMenu) buildMapDlMenuGrid(gs);
     else buildSettingsGrid(gs);
     c->grid.update(gs);
     if (force) lv_obj_invalidate(c->scr);
@@ -1383,7 +1406,7 @@ void AppUi::lvDrawChat(bool force) {
     HomeState hs;
     HomeInfo hi;
     if (home_info_fn_) home_info_fn_(hi);
-    snprintf(hs.node_name, sizeof(hs.node_name), "%s", hi.node_name[0] ? hi.node_name : "DualMesh");
+    snprintf(hs.node_name, sizeof(hs.node_name), "%s", hi.node_name[0] ? hi.node_name : "TASK-Deck");
     wallclock::formatHm(wallclock::now(), hs.time_str, sizeof(hs.time_str));
     hs.batt_pct = batt_pct_;
     hs.gps_enabled = hi.gps_enabled;
@@ -1423,8 +1446,8 @@ void AppUi::lvDrawChat(bool force) {
   } else if (inbox) {
     char t[48];
     const uint32_t u = store_ ? store_->totalUnread() : 0;
-    if (u) snprintf(t, sizeof(t), "Messages (MT + MC)  [%lu unread]", (unsigned long)u);
-    else snprintf(t, sizeof(t), "Messages (MT + MC)");
+    if (u) snprintf(t, sizeof(t), "Crossmesh (MT + MC)  [%lu unread]", (unsigned long)u);
+    else snprintf(t, sizeof(t), "Crossmesh (MT + MC)");
     setText(c->title, t);
     lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
   } else if (contacts) {
@@ -2197,7 +2220,7 @@ bool AppUi::lvTap(int x, int y) {
     if (hit >= 0) handlePickerTap(hit);
     return true;
   }
-  if (!lv_panel_ && (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_))) {
+  if (!lv_panel_ && (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || scr_ == ScrMapDlMenu || (scr_ == ScrSettings && settings_grid_))) {
     const int hit = c->grid.hitTest(x, y);
     if (hit >= 0) handleGridTap(hit);
     return true;
@@ -2245,6 +2268,16 @@ bool AppUi::lvTap(int x, int y) {
   }
   if (!lv_panel_ && scr_ == ScrTrack) {
     const int hit = c->track.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrUsStates) {
+    const int hit = c->us_states.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrUsStatePacks) {
+    const int hit = c->us_packs.hitTest(x, y);
     if (hit >= 0) handleV2Tap(hit);
     return true;
   }

@@ -1,0 +1,8 @@
+# West Virginia — 5 pack(s), total 5.9 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-09.pmtiles 1145122521 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-09.pmtiles United States 09 (35.0N-37.6N 89.8W-82.4W)
+United-States-15.pmtiles 1262674507 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-15.pmtiles United States 15 (37.6N-40.4N 89.8W-82.4W)
+United-States-16.pmtiles 1230645997 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-16.pmtiles United States 16 (36.7N-40.4N 82.4W-78.5W)
+United-States-17.pmtiles 1433098790 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-17.pmtiles United States 17 (36.7N-40.4N 78.5W-66.9W)
+United-States-19.pmtiles 1240212030 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-19.pmtiles United States 19 (40.4N-44.0N 83.1W-77.5W)

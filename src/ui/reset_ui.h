@@ -24,7 +24,7 @@ class ResetUi : public Panel {
     reset_ = reset;
     restart_ = restart;
   }
-  const char* title() const override { return "Reset DualMesh"; }
+  const char* title() const override { return "Reset T.A.S.K. Deck"; }
   void onOpen() override;
   void view(PanelView& v, int rows) override;
   void tapRow(int i) override;

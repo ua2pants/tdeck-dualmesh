@@ -46,7 +46,7 @@ void NvsUi::view(PanelView& v, int rows) {
   snprintf(v.status, sizeof(v.status), "NVS: %lu of %lu entries used, %lu free", (unsigned long)st_.used,
            (unsigned long)st_.total, (unsigned long)st_.free);
   if (l.found) snprintf(v.status2, sizeof(v.status2), "Started from launcher: %.30s", l.name);
-  else snprintf(v.status2, sizeof(v.status2), "No launcher (running from %.8s). DualMesh uses SD.", l.running);
+  else snprintf(v.status2, sizeof(v.status2), "No launcher (running from %.8s). Uses SD.", l.running);
   if (rows > PanelView::kMaxRows) rows = PanelView::kMaxRows;
   if (sel_ < top_) top_ = sel_;
   if (sel_ >= top_ + rows) top_ = sel_ - rows + 1;

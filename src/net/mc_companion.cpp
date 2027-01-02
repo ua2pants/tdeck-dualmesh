@@ -65,7 +65,7 @@ constexpr const char* kBuildDate = "15 Nov 2026";
 // The version must be a plain "vX.Y.Z": the app reads it and turns features (e.g. export of
 // the identity key) off on an unknown format. DualMesh is in the manufacturer field.
 constexpr const char* kVersion = "v1.18.0";
-constexpr const char* kManufacturer = "LilyGo T-Deck Plus (DualMesh)";
+constexpr const char* kManufacturer = "LilyGo T-Deck Plus (T.A.S.K. Deck)";
 
 void put32(uint8_t* p, uint32_t v) { std::memcpy(p, &v, 4); }
 uint32_t get32(const uint8_t* p) {
@@ -551,7 +551,7 @@ void McCompanion::handle(size_t len) {
       if (h_.restart) h_.restart(500);
       rl += snprintf(reply + rl, sizeof(reply) - rl, "OK");
     } else if (!std::strcmp(text, "ver") || !std::strcmp(text, "version")) {
-      rl += snprintf(reply + rl, sizeof(reply) - rl, "%s (DualMesh, LilyGo T-Deck Plus)", kVersion);
+      rl += snprintf(reply + rl, sizeof(reply) - rl, "%s (T.A.S.K. Deck, LilyGo T-Deck Plus)", kVersion);
     } else if (!std::strcmp(text, "clock")) {
       rl += snprintf(reply + rl, sizeof(reply) - rl, "%lu", (unsigned long)node_->getRTCClock()->getCurrentTime());
     } else if (h_.run_cli && h_.run_cli(text, reply + rl, sizeof(reply) - rl)) {

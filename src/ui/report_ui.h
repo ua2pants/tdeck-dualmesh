@@ -48,7 +48,7 @@ class ReportUi : public Panel {
       snprintf(v.hint, sizeof(v.hint), "Backspace: back");
       return;
     }
-    snprintf(v.status, sizeof(v.status), "DualMesh %s (%.16s)", DM_FW_VERSION, DM_GIT_REV);
+    snprintf(v.status, sizeof(v.status), "T.A.S.K. Deck %s (%.16s)", DM_FW_VERSION, DM_GIT_REV);
     snprintf(v.status2, sizeof(v.status2), "This start: %.45s", reset_text_ ? reset_text_ : "?");
     v.add(PanelRow::Header, color::Gold, "Latest saved crash");
     if (crash_.present) {

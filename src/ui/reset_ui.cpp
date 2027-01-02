@@ -45,7 +45,7 @@ void ResetUi::note(const char* t) {
 void ResetUi::view(PanelView& v, int) {
   last_draw_ms_ = millis();
   v.clear();
-  snprintf(v.status, sizeof(v.status), "Reset DualMesh");
+  snprintf(v.status, sizeof(v.status), "Reset T.A.S.K. Deck");
   v.status_fg = color::Red;
   snprintf(v.status2, sizeof(v.status2), "Kept: exported profiles, map packs, launcher and NVS");
   v.add(PanelRow::Info, color::White, "Deletes settings, identity,");

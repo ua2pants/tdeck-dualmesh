@@ -43,6 +43,7 @@ namespace dm {
 
 class RfScanner;
 class DetectorMgr;
+class UsMapDl;
 
 class AppUi {
  public:
@@ -106,6 +107,8 @@ class AppUi {
     void (*get_dev_status)(DeviceStatusState& out) = nullptr;
     RfScanner* rf_scan = nullptr;
     DetectorMgr* det_mgr = nullptr;
+    UsMapDl* us_map_dl = nullptr;
+    Panel* dl_maps_panel = nullptr;
   };
   void setV2Callbacks(const V2Callbacks& cb) { v2_ = cb; }
   void setTileDlUi(TileDlUi* t) { tile_dl_ = t; }
@@ -183,7 +186,7 @@ class AppUi {
 
  private:
   // The tabs are ScrChannels..ScrSettings in that order (Channel | Contact | Map | Settings).
-  enum Screen : uint8_t { ScrHome, ScrMore, ScrGpsCompass, ScrRadios, ScrDeviceStatus, ScrRfScan, ScrDetector, ScrDetectorDetail, ScrTrack, ScrTracksGrid, ScrInbox, ScrTileDl, ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
+  enum Screen : uint8_t { ScrHome, ScrMore, ScrGpsCompass, ScrRadios, ScrDeviceStatus, ScrRfScan, ScrDetector, ScrDetectorDetail, ScrTrack, ScrTracksGrid, ScrMapDlMenu, ScrUsStates, ScrUsStatePacks, ScrInbox, ScrTileDl, ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
   // Kortet (fase 7).
   MapView* map_ = nullptr;
   MapMarkersFn markers_ = nullptr;
@@ -210,6 +213,10 @@ class AppUi {
   V2Callbacks v2_;
   int more_sel_ = 0;
   int radios_sel_ = 0;
+  int us_state_page_ = 0;
+  int us_state_sel_ = 0;
+  int us_pack_page_ = 0;
+  int us_pack_sel_ = 3;
   int rf_tab_ = 0;
   int rf_btn_sel_ = 0;
   uint32_t rf_seen_seq_ = 0;
@@ -417,6 +424,9 @@ class AppUi {
   void openTrack(uint32_t id_hash);
   void leaveV2Screen(Screen old_scr, Screen new_scr);
   void buildTracksGrid(TileGridState& out) const;
+  void buildMapDlMenuGrid(TileGridState& out) const;
+  void buildUsStatesUi(UsStatePickerState& out) const;
+  void buildUsStatePacksUi(UsStatePacksState& out) const;
   void buildDetectorUi(DetectorUiState& out) const;
   void buildDetectorDetail(DetectorDetailState& out) const;
   void buildTrackUi(TrackUiState& out) const;

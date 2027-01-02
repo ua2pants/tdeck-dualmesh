@@ -65,6 +65,7 @@
 #include "ui/tile_dl_ui.h"
 #include "net/rf_scanner.h"
 #include "net/detector_mgr.h"
+#include "net/us_map_dl.h"
 #include <ff.h>
 #include "ui/downloads_ui.h"
 #include "ui/ota_ui.h"
@@ -73,7 +74,7 @@
 #include <WiFi.h>
 #include "net/okapi.h"
 #include "net/tls_gate.h"
-#include "ui/logo/dualmesh_logo_tdeck.h"  // only here (static const data)
+#include "ui/logo/task_deck_logo.h"  // only here (static const data)
 #include "util/appendf.h"
 #include "util/wall_clock.h"
 
@@ -152,6 +153,7 @@ static bool g_ble_was_mc = false, g_ble_was_mt = false;
 static void homeInfo(dm::AppUi::HomeInfo& out);
 // Download from GitHub (Settings): keyboard layouts, languages, map packs and firmware updates.
 static dm::DownloadsUi g_dl_kbd, g_dl_lang, g_dl_maps;
+static dm::UsMapDl g_us_map_dl;
 static dm::OtaUi g_ota_ui;
 static int g_dl_test = 0;  // monitor G: 1 = katalog, 2 = version.txt
 // Meshtastic sending: loop -> queue -> radio task.
@@ -187,7 +189,7 @@ static uint32_t g_next_test_ms = 0;
 static char g_test_conv[20] = "";             // conversation id (mcc_/mcd_/mtc_/mtd_)
 static volatile bool g_test_reply = false;    // a message from someone else in the test conversation
 static constexpr const char* kTestText =
-    "Test message from DualMesh firmware, is anyone receiving?";
+    "Test message from T.A.S.K. Deck firmware, is anyone receiving?";
 static char g_test_text[128] = "";        // meshcore_test_text (empty = kTestText)
 static uint32_t g_test_period_ms = 15 * 60 * 1000;  // meshcore_test_interval_min
 static volatile int g_mc_profile = -1;     // MeshCores profilindeks i scheduleren
@@ -1414,7 +1416,7 @@ static bool bleCli(const char* cmd, char* reply, size_t n) {
     return true;
   }
   if (!strcmp(cmd, "board")) {
-    snprintf(reply, n, "LilyGo T-Deck Plus (DualMesh)");
+    snprintf(reply, n, "LilyGo T-Deck Plus (T.A.S.K. Deck)");
     return true;
   }
   return false;
@@ -1572,7 +1574,7 @@ static void startMtApp() {
   h.batt_mv = bleBattMv;
   g_mt_phone.begin(&g_mt_node, &g_chan_scan, &g_mt_ble, h);
   char name[24];
-  snprintf(name, sizeof(name), "DualMesh_%04lx", (unsigned long)(dm::mt_tx::nodeNum() & 0xFFFF));
+  snprintf(name, sizeof(name), "TASK_%04lx", (unsigned long)(dm::mt_tx::nodeNum() & 0xFFFF));
   g_mt_ble.begin(name, blePin(), mtAppPop);
   g_ble_ui.setMtApp(&g_mt_ble, name, blePin());  // the Bluetooth screen shows the Meshtastic app
   g_mt_app = true;
@@ -2481,7 +2483,7 @@ static void familyBegin() {
   h.mt_airtime_ms = familyMtAirtime;
   h.name = [](char* out, size_t n) {
     const char* s = setting("meshtastic_short_name", "");
-    snprintf(out, n, "%.12s", *s ? s : (g_mc_started ? g_mc_node.nodeName() : "DualMesh"));
+    snprintf(out, n, "%.12s", *s ? s : (g_mc_started ? g_mc_node.nodeName() : "TASK-Deck"));
   };
   h.own_node = []() -> uint32_t { return mt_tx::nodeNum(); };
   h.follow_ended = []() {
@@ -2928,6 +2930,12 @@ static void startNets() {
     out.uptime_s = millis() / 1000u;
     snprintf(out.fw_ver, sizeof(out.fw_ver), "%s", DM_FW_VERSION);
   };
+  g_us_map_dl.begin([]() {
+    g_map.scan(g_store.mounted());
+    g_ui.notify("Map pack installed");
+  });
+  v2.us_map_dl = &g_us_map_dl;
+  v2.dl_maps_panel = &g_dl_maps;
   g_ui.setV2Callbacks(v2);
   // Download from GitHub: after installation/deletion layouts, languages or map packs are reloaded.
   auto dlChanged = [](dm::DownloadsUi::Kind k, const char* id, bool installed) {
@@ -3067,7 +3075,7 @@ static void homeInfo(dm::AppUi::HomeInfo& out) {
   if (nm && *nm) {
     snprintf(out.node_name, sizeof(out.node_name), "%s", nm);
   } else {
-    snprintf(out.node_name, sizeof(out.node_name), "DualMesh");
+    snprintf(out.node_name, sizeof(out.node_name), "TASK-%04lX", (unsigned long)(dm::mt_tx::nodeNum() & 0xFFFF));
   }
   out.gps_enabled = g_gps.enabled();
   out.gps_fix = g_gps.state() == dm::Gps::State::Fix;
@@ -3103,8 +3111,8 @@ void setup() {
   if (g_spi_ok) {
     g_disp_ok = g_disp.begin();
     if (g_disp_ok) {
-      g_disp.pushRect565(0, 0, DUALMESH_SPLASH_W - 1, DUALMESH_SPLASH_H - 1, dualmesh_splash,
-                         size_t(DUALMESH_SPLASH_W) * DUALMESH_SPLASH_H);
+      g_disp.pushRect565(0, 0, TASK_DECK_SPLASH_W - 1, TASK_DECK_SPLASH_H - 1, task_deck_splash,
+                         size_t(TASK_DECK_SPLASH_W) * TASK_DECK_SPLASH_H);
       g_splash_ms = millis();
     }
   }
@@ -3118,7 +3126,7 @@ void setup() {
   const uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);
   delay(200);
-  dm::DLOG.println("\n=== DualMesh ===");
+  dm::DLOG.println("\n=== T.A.S.K. Deck ===");
   dm::DLOG.printf("[HW] SPI bus init: %s\n", g_spi_ok ? "OK" : esp_err_to_name(err));
   dm::DLOG.printf("[HW] Screen init: %s\n", g_disp_ok ? "OK" : "ERROR");
   if (g_splash_ms) dm::DLOG.dbg("[UI] boot logo shown at %lu ms uptime\n", (unsigned long)g_splash_ms);
@@ -3668,6 +3676,7 @@ void loop() {
   g_dl_kbd.tick();
   g_dl_lang.tick();
   g_dl_maps.tick();
+  g_us_map_dl.tick();
   g_ota_ui.tick();
   bleConnectTick();
   updateCheckTick();

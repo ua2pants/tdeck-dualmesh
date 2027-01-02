@@ -1,0 +1,6 @@
+# Vermont — 3 pack(s), total 3.6 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-26.pmtiles 1429810425 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-26.pmtiles United States 26 (40.4N-44.9N 73.7W-66.9W)
+United-States-33.pmtiles 1228263664 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-33.pmtiles United States 33 (44.9N-49.4N 77.5W-72.5W)
+United-States-34.pmtiles 1234614668 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-34.pmtiles United States 34 (44.9N-49.4N 72.5W-66.9W)

@@ -518,7 +518,7 @@ void DeviceStatusScreen::update(const DeviceStatusState& s) {
   const uint32_t hrs = s.uptime_s / 3600, mins = (s.uptime_s % 3600) / 60, secs = s.uptime_s % 60;
   std::snprintf(b, sizeof(b), "Uptime: %luh %02lum %02lus", (unsigned long)hrs, (unsigned long)mins, (unsigned long)secs);
   setLbl(lbl_[3], b);
-  std::snprintf(b, sizeof(b), "Firmware: %s", s.fw_ver[0] ? s.fw_ver : "DualMesh v2");
+  std::snprintf(b, sizeof(b), "Firmware: %s", s.fw_ver[0] ? s.fw_ver : "T.A.S.K. Deck");
   setLbl(lbl_[4], b);
 }
 
@@ -708,7 +708,7 @@ void DetectorScreen::build(lv_obj_t* parent) {
   lbl_hits_ = makeLbl(root_, 208, 4, 52, "0 hits", 12, kMuted, LV_TEXT_ALIGN_RIGHT);
   makeBtn(root_, 264, 2, 52, 21, "Home", false, false, 12);
 
-  // Horizontally scrollable container of BIGGER category filter buttons (Joshua's tweak)
+  // Horizontally scrollable container of BIGGER category filter buttons
   chip_strip_ = makeRect(root_, 4, 27, 312, 38, kBg);
   lv_obj_add_flag(chip_strip_, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(chip_strip_, LV_DIR_HOR);
@@ -1054,6 +1054,167 @@ int TrackScreen::hitTest(int x, int y) const {
     if (x < 166) return 1;
     if (x < 246) return 2;
     return 3;
+  }
+  return -1;
+}
+
+
+// =============================================================================
+// US Maps by State Picker
+// =============================================================================
+void UsStatePickerScreen::build(lv_obj_t* parent) {
+  root_ = makeRoot(parent);
+  makeLbl(root_, 10, 6, 200, "US Maps by State", 14, kWhite);
+  lbl_page_ = makeLbl(root_, 226, 8, 84, "1 / 1", 12, 0x94A3B8, LV_TEXT_ALIGN_RIGHT);
+  lbl_status_ = makeLbl(root_, 10, 96, 300, "", 12, kAmber, LV_TEXT_ALIGN_CENTER);
+
+  for (int i = 0; i < 4; ++i) {
+    row_[i] = makeRect(root_, 8, 32 + i * 41, 304, 37, 0x111B2E, 8);
+    setBorder(row_[i], 0x1E293B, 1);
+    row_name_[i] = makeLbl(row_[i], 10, 9, 195, "", 14, kWhite);
+    lv_label_set_long_mode(row_name_[i], LV_LABEL_LONG_CLIP);
+    row_meta_[i] = makeLbl(row_[i], 204, 10, 90, "", 12, kBlue, LV_TEXT_ALIGN_RIGHT);
+  }
+
+  btn_[0] = makeBtn(root_, 8, 200, 96, 34, "Prev", false, false, 14);
+  btn_[1] = makeBtn(root_, 112, 200, 96, 34, "Next", false, false, 14);
+  btn_[2] = makeBtn(root_, 216, 200, 96, 34, "Back", false, false, 14);
+}
+
+void UsStatePickerScreen::setVisible(bool v) {
+  if (!root_) return;
+  if (v) lv_obj_clear_flag(root_, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(root_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void UsStatePickerScreen::update(const UsStatePickerState& s) {
+  char pg[20];
+  std::snprintf(pg, sizeof(pg), "%d / %d", s.page + 1, s.total_pages > 0 ? s.total_pages : 1);
+  setLbl(lbl_page_, pg);
+
+  const bool empty = s.loading || s.row_count == 0;
+  if (empty) {
+    setLbl(lbl_status_, s.loading ? "Loading US state catalog..." : (s.status[0] ? s.status : "No states loaded"));
+    lv_obj_clear_flag(lbl_status_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(lbl_status_, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  for (int i = 0; i < 4; ++i) {
+    if (i < s.row_count && !s.loading) {
+      lv_obj_clear_flag(row_[i], LV_OBJ_FLAG_HIDDEN);
+      setLbl(row_name_[i], s.rows[i].name);
+      setLbl(row_meta_[i], s.rows[i].meta);
+      const bool f = (s.focused == i);
+      setBorder(row_[i], f ? kBlue : 0x1E293B, f ? 2 : 1);
+    } else {
+      lv_obj_add_flag(row_[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  for (int b = 0; b < 3; ++b) {
+    styleBtn(btn_[b], false, s.focused == 4 + b);
+  }
+}
+
+int UsStatePickerScreen::hitTest(int x, int y) const {
+  if (y >= 32 && y < 196 && x >= 6 && x < 314) {
+    int idx = (y - 32) / 41;
+    if (idx >= 0 && idx < 4) return idx;
+  }
+  if (y >= 198 && y <= 238) {
+    if (x < 108) return 4;
+    if (x < 212) return 5;
+    return 6;
+  }
+  return -1;
+}
+
+// =============================================================================
+// US State Packs Detail & Downloader
+// =============================================================================
+void UsStatePacksScreen::build(lv_obj_t* parent) {
+  root_ = makeRoot(parent);
+  lbl_title_ = makeLbl(root_, 10, 5, 185, "State", 14, kWhite);
+  lv_label_set_long_mode(lbl_title_, LV_LABEL_LONG_CLIP);
+  lbl_sd_ = makeLbl(root_, 195, 7, 115, "SD: --", 12, kGreen, LV_TEXT_ALIGN_RIGHT);
+  lbl_summary_ = makeLbl(root_, 10, 26, 300, "", 12, 0x94A3B8);
+  lv_label_set_long_mode(lbl_summary_, LV_LABEL_LONG_CLIP);
+
+  bar_dl_ = makeRect(root_, 10, 44, 300, 6, 0x1E293B, 3);
+  bar_fill_ = makeRect(bar_dl_, 0, 0, 1, 6, kGreen, 3);
+  lv_obj_add_flag(bar_dl_, LV_OBJ_FLAG_HIDDEN);
+
+  for (int i = 0; i < 3; ++i) {
+    row_[i] = makeRect(root_, 8, 54 + i * 47, 304, 43, 0x111B2E, 8);
+    setBorder(row_[i], 0x1E293B, 1);
+    row_title_[i] = makeLbl(row_[i], 8, 5, 286, "", 12, kWhite);
+    lv_label_set_long_mode(row_title_[i], LV_LABEL_LONG_CLIP);
+    row_sub_[i] = makeLbl(row_[i], 8, 22, 165, "", 12, 0x94A3B8);
+    row_badge_[i] = makeLbl(row_[i], 184, 22, 110, "", 12, kGreen, LV_TEXT_ALIGN_RIGHT);
+  }
+
+  btn_[0] = makeBtn(root_, 8, 198, 134, 36, "Download All", true, false, 14, &btn_lbl_[0]);
+  btn_[1] = makeBtn(root_, 148, 198, 82, 36, "1 / 1", false, false, 14, &btn_lbl_[1]);
+  btn_[2] = makeBtn(root_, 236, 198, 76, 36, "Back", false, false, 14, &btn_lbl_[2]);
+}
+
+void UsStatePacksScreen::setVisible(bool v) {
+  if (!root_) return;
+  if (v) lv_obj_clear_flag(root_, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(root_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void UsStatePacksScreen::update(const UsStatePacksState& s) {
+  setLbl(lbl_title_, s.state_name[0] ? s.state_name : "State Packs");
+  setLbl(lbl_sd_, s.sd_label);
+  lv_obj_set_style_text_color(lbl_sd_, hex(s.low_space ? kAmber : kGreen), 0);
+
+  setLbl(lbl_summary_, s.loading ? "Loading state packs..." : s.summary);
+  lv_obj_set_style_text_color(lbl_summary_, hex(s.low_space && !s.downloading ? kAmber : 0xCBD5E1), 0);
+
+  if (s.downloading) {
+    int fw = (300 * int(s.dl_pct)) / 100;
+    if (fw < 2) fw = 2;
+    lv_obj_set_width(bar_fill_, fw);
+    lv_obj_clear_flag(bar_dl_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(bar_dl_, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  for (int i = 0; i < 3; ++i) {
+    if (i < s.row_count && !s.loading) {
+      lv_obj_clear_flag(row_[i], LV_OBJ_FLAG_HIDDEN);
+      setLbl(row_title_[i], s.rows[i].title);
+      setLbl(row_sub_[i], s.rows[i].sub);
+      setLbl(row_badge_[i], s.rows[i].badge);
+      lv_obj_set_style_text_color(row_badge_[i], hex(s.rows[i].badge_hex), 0);
+      const bool f = (s.focused == i);
+      setBorder(row_[i], s.rows[i].active ? kGreen : (f ? kBlue : 0x1E293B), (f || s.rows[i].active) ? 2 : 1);
+    } else {
+      lv_obj_add_flag(row_[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+
+  setLbl(btn_lbl_[0], s.downloading ? "Cancel" : "Download All");
+  lv_obj_set_style_bg_color(btn_[0], hex(s.downloading ? 0x991B1B : 0x15803D), 0);
+  setBorder(btn_[0], s.focused == 3 ? kBlue : (s.downloading ? kRed : kGreen), s.focused == 3 ? 3 : 1);
+
+  char pg[16];
+  std::snprintf(pg, sizeof(pg), "%d / %d", s.page + 1, s.total_pages > 0 ? s.total_pages : 1);
+  setLbl(btn_lbl_[1], pg);
+  styleBtn(btn_[1], false, s.focused == 4);
+  styleBtn(btn_[2], false, s.focused == 5);
+}
+
+int UsStatePacksScreen::hitTest(int x, int y) const {
+  if (y >= 54 && y < 195 && x >= 6 && x < 314) {
+    int idx = (y - 54) / 47;
+    if (idx >= 0 && idx < 3) return idx;
+  }
+  if (y >= 196 && y <= 238) {
+    if (x < 145) return 3;
+    if (x < 233) return 4;
+    return 5;
   }
   return -1;
 }

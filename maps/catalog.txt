@@ -1,5 +1,6 @@
 # DualMesh map packs (firmware 0.1.5+): "> <file> <name>" opens a sub-catalog.
 # Map data © OpenStreetMap contributors (ODbL) and Natural Earth (public domain).
+> us-states.txt United States (by state)
 > countries.txt Countries
 > south-america.txt South America
 > asia.txt Asia

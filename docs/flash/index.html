@@ -1,146 +1,106 @@
-<!DOCTYPE html>
-<!-- SPDX-License-Identifier: MIT -->
-<!-- T-Deck DualMesh (custom) flash page. Based on the layout of DualMesh's flash page
-     (https://github.com/geekgarage/dualmesh, MIT). Installer: ESP Web Tools (Apache-2.0). -->
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T-Deck DualMesh (custom) – install</title>
-<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
-<style>
-  :root {
-    --bg: #0f1214; --panel: #171b1e; --line: #2a3035; --text: #e6e8ea; --dim: #9aa3ab;
-    --accent: #3ddc84; --warn: #f2c14e; --link: #9cc8ff;
-    --mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
-  h1 { font-size: 30px; margin: 0 0 4px; }
-  h1 span { color: var(--accent); }
-  .lead { color: var(--dim); margin: 0 0 22px; max-width: 70ch; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-            padding: 20px 22px; margin-bottom: 18px; }
-  h2 { font-size: 19px; margin: 0 0 12px; }
-  p, li { margin: 8px 0; }
-  ol, ul { padding-left: 24px; margin: 6px 0; }
-  .note { color: var(--dim); font-size: 15px; }
-  .warn { color: var(--warn); }
-  .banner { border: 2px solid var(--warn); background: #2a2412; color: #ffe6a3;
-            border-radius: 12px; padding: 14px 18px; margin-bottom: 18px; font-weight: 600; }
-  .ver { font-family: var(--mono); font-size: 14px; color: var(--dim); }
-  a { color: var(--link); }
-  code, pre { font-family: var(--mono); font-size: 14px; }
-  pre { background: #0b0d0f; border: 1px solid var(--line); border-radius: 8px; padding: 12px;
-        overflow-x: auto; }
-  .install { margin: 18px 0 8px; }
-  esp-web-install-button button[slot=activate] {
-    font: inherit; font-weight: 700; background: var(--accent); color: #062b16; border: 0;
-    padding: 18px 34px; border-radius: 12px; cursor: pointer; font-size: 22px; min-width: 280px; }
-  .btnlink { display: inline-block; font-weight: 600; font-size: 18px; padding: 14px 24px;
-             border-radius: 10px; border: 2px solid var(--link); text-decoration: none; margin: 6px 8px 6px 0; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
-  figure { margin: 0; }
-  figure img { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--line);
-               border-radius: 8px; display: block; }
-  figcaption { color: var(--dim); font-size: 14px; margin-top: 4px; text-align: center; }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Flash T.A.S.K. Deck — LilyGo T-Deck Plus</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+  <style>
+    :root { --bg:#080e1a; --card:#111b2e; --border:#1e293b; --fg:#f8fafc; --muted:#94a3b8; --green:#22c55e; --blue:#38bdf8; --amber:#fbbf24; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+    main { max-width:860px; margin:0 auto; padding:28px 18px 48px; }
+    .hero { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin-bottom:24px; }
+    .hero img { width:88px; height:88px; border-radius:14px; }
+    h1 { margin:0 0 6px; font-size:28px; letter-spacing:0.5px; }
+    h2 { margin:0 0 10px; font-size:18px; color:var(--blue); }
+    section { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin:16px 0; }
+    a { color:var(--blue); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .note { color:var(--muted); font-size:13px; }
+    .badge { display:inline-block; background:#0f291e; color:#4ade80; border:1px solid #166534; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; margin-right:6px; }
+    .warn { background:#2a1f0b; border:1px solid #854d0e; color:#fde68a; border-radius:8px; padding:10px 12px; font-size:13px; margin:10px 0; }
+    pre, code { background:#0b1220; border:1px solid var(--border); border-radius:6px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; }
+    code { padding:1px 5px; }
+    pre { padding:10px 12px; overflow-x:auto; }
+    .gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; margin-top:12px; }
+    .gallery figure { margin:0; background:#0b1220; border:1px solid var(--border); border-radius:8px; padding:8px; text-align:center; }
+    .gallery img { width:100%; height:auto; border-radius:4px; image-rendering:pixelated; }
+    .gallery figcaption { font-size:12px; color:var(--muted); margin-top:6px; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:14px; }
+    th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--border); }
+    .btnlink { display:inline-block; background:#1e293b; color:var(--fg); padding:9px 14px; border-radius:8px; border:1px solid #334155; font-weight:600; }
+    esp-web-install-button { --esp-tools-button-color:#16a34a; --esp-tools-button-text-color:#ffffff; }
+  </style>
 </head>
 <body>
 <main>
-  <h1>T-Deck DualMesh <span>(custom)</span></h1>
-  <p class="lead">A custom version of <a href="https://github.com/geekgarage/dualmesh">DualMesh</a> for the
-    LilyGo T-Deck Plus, with a big-tile home screen and tools, running Meshtastic and MeshCore together.
-    This is an unofficial fork, not the official DualMesh project.</p>
-
-  <div class="banner">Experimental: this firmware has not been tested on real hardware yet.
-    Keep a way back: you can always reinstall official DualMesh (see Recovery below).</div>
-
-  <section>
-    <h2>Install in the browser</h2>
-    <ol>
-      <li>Use <strong>Chrome or Edge on a computer</strong> (Windows, Mac, Linux or a Chromebook) and connect the T-Deck Plus with a USB data cable.</li>
-      <li>If the T-Deck is not found, put it in download mode: <strong>hold the trackball down while plugging in the USB cable, or hold the trackball while pressing Reset</strong>, then release it.</li>
-      <li>Press <strong>Install custom firmware</strong>, pick the port (usually "USB JTAG/serial debug unit") and confirm.</li>
-      <li>Wait until it says it is done (about a minute). The T-Deck restarts with the custom firmware.</li>
-    </ol>
-    <div class="install">
-      <esp-web-install-button manifest="firmware/v2/manifest.json">
-        <button slot="activate">Install custom firmware</button>
-        <span slot="unsupported" class="warn">Your browser cannot talk to USB. Use Chrome or Edge on a computer.</span>
-        <span slot="not-allowed" class="warn">The page must be opened over https.</span>
-      </esp-web-install-button>
+  <div class="hero">
+    <img src="../assets/task-deck-logo.svg" alt="T.A.S.K. Deck logo">
+    <div>
+      <h1>T.A.S.K. Deck <span class="badge">v3.0.0</span></h1>
+      <p style="margin:0;color:var(--muted)">Dual-band Crossmesh (Meshtastic + MeshCore), 915 MHz &amp; Wi-Fi RF Scan, Passive BLE/Wi-Fi Detector &amp; Tracker, and US-by-State Offline Maps for LilyGo T-Deck Plus.</p>
     </div>
-    <p class="ver">Firmware on this page: v2.0.0-custom.1 (T-Deck Plus)</p>
-    <p class="note warn">Phones: Web Serial does not work on iPhone or iPad (every iOS browser), or in most phone
-      browsers. Use a computer with Chrome or Edge, or flash with esptool (below).</p>
-    <p class="note">You may be asked whether to erase the device. Erasing is not needed. The SD card is never touched.</p>
+  </div>
+
+  <section>
+    <h2>Flash from your browser (Android USB-C or Desktop)</h2>
+    <p>Current <strong>Chrome on Android</strong> with a <strong>USB-C data cable</strong> (for example a Galaxy S24 Ultra) supports flashing ESP32-S3 devices directly over USB via ESP Web Tools 10.5.2. Desktop <strong>Chrome or Edge</strong> is the fallback if your phone cable or USB-OTG adapter gives trouble. <strong>iPhone / iPad (iOS) is not supported</strong> because WebUSB/WebSerial is unavailable on iOS.</p>
+    <ol>
+      <li>Plug the LilyGo T-Deck Plus into your phone or computer with a USB-C <strong>data</strong> cable.</li>
+      <li>Put the T-Deck Plus in download mode: <strong>hold the trackball button</strong>, press and release <strong>Reset</strong> (or switch power on), then release the trackball.</li>
+      <li>Tap <strong>Install T.A.S.K. Deck v3.0.0</strong> below and select the ESP32-S3 USB device.</li>
+    </ol>
+    <p style="margin:14px 0 6px;">
+      <esp-web-install-button manifest="firmware/v3/manifest.json">
+        <button slot="activate" style="background:#16a34a;color:#fff;border:0;padding:12px 20px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">Install T.A.S.K. Deck v3.0.0</button>
+        <span slot="unsupported" class="warn">Your browser does not support WebUSB/WebSerial. Use current Chrome on Android (USB-C) or desktop Chrome/Edge. iOS is not supported.</span>
+      </esp-web-install-button>
+    </p>
+    <p class="note">Powered by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools v10.5.2</a> (Apache-2.0). Existing SD card data in <code>/dualmesh/</code> (maps, profiles, settings) is preserved.</p>
   </section>
 
   <section>
-    <h2>Before and after flashing</h2>
-    <ul>
-      <li><strong>Region settings:</strong> if you ran DualMesh before, the SD card may already have
-        <code>/dualmesh/settings.ini</code>, which keeps your old region settings (DualMesh defaults to Europe).
-        After flashing, set the Meshtastic region to <strong>US</strong> and the MeshCore preset to <strong>USA</strong>
-        in Settings, or delete <code>/dualmesh/settings.ini</code> before booting to get the US defaults.
-        Your saved messages stay on the SD card.</li>
-      <li><strong>SOS:</strong> hold the trackball for 5 seconds to send SOS on both networks.</li>
-      <li><strong>Map downloads:</strong> downloading map tiles needs a map tile source entered in Settings,
-        because OpenStreetMap's main servers do not allow bulk downloads.</li>
-      <li><strong>Do not use "Update firmware" over Wi-Fi</strong> (Settings &gt; System). It checks the official
-        DualMesh releases and would replace this custom firmware with official DualMesh.</li>
-    </ul>
-  </section>
-
-  <section>
-    <h2>Screens</h2>
-    <p class="note">Rendered from the firmware's own screens with sample data.</p>
+    <h2>Screen Previews (rendered from real firmware code)</h2>
     <div class="gallery">
-      <figure><img src="previews/preview_home.png" alt="Home screen with six big tiles"><figcaption>Home</figcaption></figure>
-      <figure><img src="previews/preview_more.png" alt="More page"><figcaption>More</figcaption></figure>
-      <figure><img src="previews/preview_detector.png" alt="Detector"><figcaption>Detector</figcaption></figure>
-      <figure><img src="previews/preview_track.png" alt="Track screen"><figcaption>Track</figcaption></figure>
-      <figure><img src="previews/preview_rf_scan_915.png" alt="RF Scan 915 MHz"><figcaption>RF Scan, 915 MHz</figcaption></figure>
-      <figure><img src="previews/preview_rf_scan_wifi.png" alt="RF Scan Wi-Fi"><figcaption>RF Scan, Wi-Fi</figcaption></figure>
-      <figure><img src="previews/preview_gps_compass.png" alt="GPS and compass"><figcaption>GPS &amp; Compass</figcaption></figure>
-      <figure><img src="previews/preview_radios.png" alt="Radios"><figcaption>Radios</figcaption></figure>
-      <figure><img src="previews/preview_device_status.png" alt="Device status"><figcaption>Device Status</figcaption></figure>
-      <figure><img src="previews/preview_detector_detail.png" alt="Detector details"><figcaption>Detector details</figcaption></figure>
+      <figure><img src="previews/preview_splash.png" alt="T.A.S.K. Deck boot splash"><figcaption>Boot Splash</figcaption></figure>
+      <figure><img src="previews/preview_home.png" alt="Home screen with Crossmesh"><figcaption>Home (Crossmesh &amp; More)</figcaption></figure>
+      <figure><img src="previews/preview_map_dl_menu.png" alt="Download Maps chooser"><figcaption>Map &gt; Download</figcaption></figure>
+      <figure><img src="previews/preview_us_states.png" alt="US Maps by State picker"><figcaption>US Maps by State</figcaption></figure>
+      <figure><img src="previews/preview_us_state_packs.png" alt="New York state packs"><figcaption>State Pack Downloader</figcaption></figure>
+      <figure><img src="previews/preview_about.png" alt="About T.A.S.K. Deck"><figcaption>About T.A.S.K. Deck</figcaption></figure>
+      <figure><img src="previews/preview_rf_scan_915.png" alt="915 MHz RF Scan"><figcaption>915 MHz RF Scan</figcaption></figure>
+      <figure><img src="previews/preview_detector.png" alt="Passive BLE/Wi-Fi Detector"><figcaption>Detector</figcaption></figure>
+      <figure><img src="previews/preview_track.png" alt="Signal Tracker"><figcaption>Track &amp; GPS Direction Dial</figcaption></figure>
     </div>
   </section>
 
   <section>
     <h2>Flash with esptool instead</h2>
-    <p>Download <a href="firmware/v2/dualmesh-tdeck-plus-v2-merged.bin">dualmesh-tdeck-plus-v2-merged.bin</a>
-      (or from the <a href="https://github.com/ua2pants/tdeck-dualmesh/releases/tag/v2.0.0-custom.1">release</a>),
-      put the T-Deck in download mode as above, then run:</p>
-    <pre>esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 dualmesh-tdeck-plus-v2-merged.bin</pre>
-    <p class="note">On Windows the port is a COM port, for example <code>COM5</code>.</p>
+    <p>Download <a href="firmware/v3/task-deck-tdeck-plus-v3-merged.bin">task-deck-tdeck-plus-v3-merged.bin</a>
+      (or from the <a href="https://github.com/ua2pants/task-deck/releases/tag/v3.0.0">v3.0.0 release</a>),
+      put the T-Deck Plus in download mode as above, then run:</p>
+    <pre>esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 task-deck-tdeck-plus-v3-merged.bin</pre>
+    <p class="note">On Windows the port is a COM port, e.g. <code>COM5</code>.</p>
     <table>
       <tr><th>Separate files</th><th>Offset</th></tr>
-      <tr><td><a href="firmware/v2/bootloader.bin">bootloader.bin</a></td><td>0x0</td></tr>
-      <tr><td><a href="firmware/v2/partitions.bin">partitions.bin</a></td><td>0x8000</td></tr>
-      <tr><td><a href="firmware/v2/boot_app0.bin">boot_app0.bin</a></td><td>0xe000</td></tr>
-      <tr><td><a href="firmware/v2/firmware.bin">firmware.bin</a></td><td>0x10000</td></tr>
+      <tr><td><a href="firmware/v3/bootloader.bin">bootloader.bin</a></td><td>0x0</td></tr>
+      <tr><td><a href="firmware/v3/partitions.bin">partitions.bin</a></td><td>0x8000</td></tr>
+      <tr><td><a href="firmware/v3/boot_app0.bin">boot_app0.bin</a></td><td>0xe000</td></tr>
+      <tr><td><a href="firmware/v3/firmware.bin">firmware.bin</a></td><td>0x10000</td></tr>
     </table>
-    <p class="note">SHA-256 sums: <a href="firmware/v2/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
+    <p class="note">SHA-256 sums: <a href="firmware/v3/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
   </section>
 
   <section>
     <h2>Recovery</h2>
-    <p>If something goes wrong or you want the original back, reinstall official DualMesh from its own flash page:</p>
+    <p>If anything goes wrong or you want to return to upstream DualMesh, hold the trackball button, press Reset, and flash from the official DualMesh flash page:</p>
     <a class="btnlink" href="https://geekgarage.github.io/dualmesh/flash/">Official DualMesh flash page</a>
-    <p class="note">If the T-Deck freezes: hold the trackball, press Reset, and flash again.</p>
   </section>
 
-  <p class="note">Custom fork of <a href="https://github.com/geekgarage/dualmesh">DualMesh by GeekGarage</a>, MIT licensed.
-    Source: <a href="https://github.com/ua2pants/tdeck-dualmesh">github.com/ua2pants/tdeck-dualmesh</a>.
-    The installer is <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0).</p>
+  <p class="note">T.A.S.K. Deck is an independent fork based on <a href="https://github.com/geekgarage/dualmesh">DualMesh by GeekGarage</a> (MIT licensed) and is not endorsed by DualMesh.
+    Offline US map packs are hosted by DualMesh (<code>kort-3</code>); map data &copy; OpenStreetMap contributors (ODbL) and Natural Earth (public domain).
+    Source: <a href="https://github.com/ua2pants/task-deck">github.com/ua2pants/task-deck</a>.</p>
 </main>
 </body>
 </html>

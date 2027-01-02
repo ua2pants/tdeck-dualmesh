@@ -7,7 +7,7 @@
 namespace dm {
 
 struct HomeState {
-  char node_name[32] = "DualMesh";
+  char node_name[32] = "TASK-Deck";
   char time_str[8] = "--:--";
   int batt_pct = -1;       // 0..100 %, 101 = USB, -1 = unknown
   bool gps_enabled = false;

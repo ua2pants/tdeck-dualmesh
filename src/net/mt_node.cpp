@@ -907,9 +907,11 @@ bool MtNode::sendNodeInfo(uint32_t to, uint32_t request_id, bool want_response, 
   char id[12], sn[8];
   snprintf(id, sizeof(id), "!%08lx", (unsigned long)mt_tx::nodeNum());
   if (cfg_.short_name[0]) snprintf(sn, sizeof(sn), "%s", cfg_.short_name);
-  else snprintf(sn, sizeof(sn), "%04lx", (unsigned long)(mt_tx::nodeNum() & 0xFFFF));
+  else snprintf(sn, sizeof(sn), "T%03lX", (unsigned long)(mt_tx::nodeNum() & 0xFFF));
+  char def_ln[16];
+  snprintf(def_ln, sizeof(def_ln), "TASK-%04lX", (unsigned long)(mt_tx::nodeNum() & 0xFFFF));
   size_t k = pbBytes(pl, 1, id, strlen(id));
-  const char* ln = cfg_.long_name[0] ? cfg_.long_name : id;
+  const char* ln = cfg_.long_name[0] ? cfg_.long_name : def_ln;
   k += pbBytes(pl + k, 2, ln, strlen(ln));
   k += pbBytes(pl + k, 3, sn, strlen(sn));
   k += pbU(pl + k, 5, 50);  // hw_model: T-Deck

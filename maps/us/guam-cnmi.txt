@@ -1,0 +1,4 @@
+# Guam & N. Mariana Is. — 1 pack(s), total 8 MB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-part-6-01.pmtiles 8758586 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-part-6-01.pmtiles United States part 6 01 (13N-21N 145E-146E)

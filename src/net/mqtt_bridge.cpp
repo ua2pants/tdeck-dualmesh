@@ -144,7 +144,7 @@ void MqttBridge::start() {
   static char client_id[32];
   uint8_t mac[6];
   WiFi.macAddress(mac);
-  snprintf(client_id, sizeof(client_id), "dualmesh-%02x%02x%02x", mac[3], mac[4], mac[5]);
+  snprintf(client_id, sizeof(client_id), "task-deck-%02x%02x%02x", mac[3], mac[4], mac[5]);
 
   esp_mqtt_client_config_t mc = {};
   mc.uri = cfg_.uri;

@@ -1,0 +1,9 @@
+# Texas — 6 pack(s), total 7.1 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-01.pmtiles 1134883676 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-01.pmtiles United States 01 (24.4N-30.4N 100.4W-89.8W)
+United-States-03.pmtiles 1428546214 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-03.pmtiles United States 03 (24.4N-32.5N 109.1W-100.4W)
+United-States-04.pmtiles 1178712841 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-04.pmtiles United States 04 (30.4N-32.9N 100.4W-89.8W)
+United-States-12.pmtiles 1533887138 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-12.pmtiles United States 12 (32.5N-38.8N 109.1W-100.4W)
+United-States-13.pmtiles 1270947303 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-13.pmtiles United States 13 (32.9N-38.8N 100.4W-94.1W)
+United-States-14.pmtiles 1099494477 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-14.pmtiles United States 14 (32.9N-38.8N 94.1W-89.8W)

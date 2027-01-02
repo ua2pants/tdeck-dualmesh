@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "storage/sd_log.h"
 #include "net/meshcore_node.h"
+#include <esp_mac.h>
 
 #include <sys/stat.h>
 
@@ -74,8 +75,11 @@ bool McNode::saveIdentity() {
 void McNode::setName(const char* name) {
   if (name && *name)
     std::snprintf(name_, sizeof(name_), "%s", name);
-  else
-    std::snprintf(name_, sizeof(name_), "DualMesh-%02X%02X", self_id.pub_key[0], self_id.pub_key[1]);
+  else {
+    uint8_t mac[6] = {};
+    esp_efuse_mac_get_default(mac);
+    std::snprintf(name_, sizeof(name_), "TASK-%02X%02X", mac[4], mac[5]);
+  }
 }
 
 void McNode::start(bool sd_ok, const char* name) {
@@ -94,7 +98,9 @@ void McNode::start(bool sd_ok, const char* name) {
   if (name && *name) {
     std::snprintf(name_, sizeof(name_), "%s", name);
   } else {
-    std::snprintf(name_, sizeof(name_), "DualMesh-%02X%02X", self_id.pub_key[0], self_id.pub_key[1]);
+    uint8_t mac[6] = {};
+    esp_efuse_mac_get_default(mac);
+    std::snprintf(name_, sizeof(name_), "TASK-%02X%02X", mac[4], mac[5]);
   }
   sd_ok_ = sd_ok;
   begin();

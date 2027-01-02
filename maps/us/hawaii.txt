@@ -1,0 +1,4 @@
+# Hawaii — 1 pack(s), total 59 MB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-part-4-01.pmtiles 61936237 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-part-4-01.pmtiles United States part 4 01 (19N-22N 160W-155W)

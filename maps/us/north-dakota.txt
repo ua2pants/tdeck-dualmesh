@@ -1,0 +1,4 @@
+# North Dakota — 1 pack(s), total 1.2 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-29.pmtiles 1326728271 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-29.pmtiles United States 29 (44.1N-49.4N 105.6W-94.8W)

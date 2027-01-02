@@ -1,0 +1,7 @@
+# Tennessee — 4 pack(s), total 4.6 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-07.pmtiles 1309127495 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-07.pmtiles United States 07 (32.4N-35.0N 89.8W-82.4W)
+United-States-08.pmtiles 1430524267 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-08.pmtiles United States 08 (33.9N-36.7N 82.4W-66.9W)
+United-States-09.pmtiles 1145122521 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-09.pmtiles United States 09 (35.0N-37.6N 89.8W-82.4W)
+United-States-14.pmtiles 1099494477 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-14.pmtiles United States 14 (32.9N-38.8N 94.1W-89.8W)

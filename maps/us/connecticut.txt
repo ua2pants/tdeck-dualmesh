@@ -1,0 +1,5 @@
+# Connecticut — 2 pack(s), total 2.5 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-25.pmtiles 1267622509 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-25.pmtiles United States 25 (40.4N-44.9N 77.5W-73.7W)
+United-States-26.pmtiles 1429810425 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-26.pmtiles United States 26 (40.4N-44.9N 73.7W-66.9W)

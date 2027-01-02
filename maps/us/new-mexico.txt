@@ -1,0 +1,5 @@
+# New Mexico — 2 pack(s), total 2.8 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-03.pmtiles 1428546214 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-03.pmtiles United States 03 (24.4N-32.5N 109.1W-100.4W)
+United-States-12.pmtiles 1533887138 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-12.pmtiles United States 12 (32.5N-38.8N 109.1W-100.4W)

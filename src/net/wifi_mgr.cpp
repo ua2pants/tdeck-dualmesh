@@ -69,6 +69,7 @@ void WifiMgr::setEnabled(bool on, bool persist) {
   if (on == enabled_ && (on ? state_ != State::Off : state_ == State::Off)) return;
   enabled_ = on;
   if (on) {
+    WiFi.setHostname("task-deck");
     WiFi.mode(WIFI_STA);
     state_ = State::Idle;
     // First auto attempt in 3 s (right after WIFI_STA a scan fails with -2).

@@ -1,0 +1,5 @@
+# Florida — 2 pack(s), total 2.1 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-02.pmtiles 1081665424 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-02.pmtiles United States 02 (24.4N-32.4N 89.8W-82.4W)
+United-States-05.pmtiles 1196193020 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-05.pmtiles United States 05 (24.4N-33.9N 82.4W-66.9W)

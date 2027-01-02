@@ -284,4 +284,84 @@ class TrackScreen {
   lv_obj_t* btn_[4] = {};
 };
 
+
+// ---- US Maps by State Picker ----
+struct UsStateRowUi {
+  char name[36] = "";
+  char meta[24] = "";
+};
+
+struct UsStatePickerState {
+  UsStateRowUi rows[4] = {};
+  int row_count = 0;
+  int page = 0;
+  int total_pages = 1;
+  int focused = 0;          // 0..3 = row, 4 = Prev, 5 = Next, 6 = Back
+  bool loading = false;
+  char status[72] = "";
+};
+
+class UsStatePickerScreen {
+ public:
+  void build(lv_obj_t* parent);
+  void setVisible(bool v);
+  lv_obj_t* root() const { return root_; }
+  void update(const UsStatePickerState& s);
+  int hitTest(int x, int y) const;  // 0..3 = row, 4 = Prev, 5 = Next, 6 = Back, -1 = none
+ private:
+  lv_obj_t* root_ = nullptr;
+  lv_obj_t* lbl_page_ = nullptr;
+  lv_obj_t* lbl_status_ = nullptr;
+  lv_obj_t* row_[4] = {};
+  lv_obj_t* row_name_[4] = {};
+  lv_obj_t* row_meta_[4] = {};
+  lv_obj_t* btn_[3] = {};
+};
+
+// ---- US State Packs Detail & Downloader ----
+struct UsPackRowUi {
+  char title[48] = "";
+  char sub[32] = "";
+  char badge[20] = "";
+  uint32_t badge_hex = 0x94A3B8;
+  bool active = false;
+};
+
+struct UsStatePacksState {
+  char state_name[36] = "";
+  char sd_label[28] = "";
+  bool low_space = false;
+  bool loading = false;
+  bool downloading = false;
+  uint8_t dl_pct = 0;
+  char summary[80] = "";
+  UsPackRowUi rows[3] = {};
+  int row_count = 0;
+  int page = 0;
+  int total_pages = 1;
+  int focused = 3;          // 0..2 = pack row, 3 = Download All / Cancel, 4 = Next page, 5 = Back
+};
+
+class UsStatePacksScreen {
+ public:
+  void build(lv_obj_t* parent);
+  void setVisible(bool v);
+  lv_obj_t* root() const { return root_; }
+  void update(const UsStatePacksState& s);
+  int hitTest(int x, int y) const;  // 0..2 = pack, 3 = Download/Cancel, 4 = Page, 5 = Back, -1 = none
+ private:
+  lv_obj_t* root_ = nullptr;
+  lv_obj_t* lbl_title_ = nullptr;
+  lv_obj_t* lbl_sd_ = nullptr;
+  lv_obj_t* lbl_summary_ = nullptr;
+  lv_obj_t* bar_dl_ = nullptr;
+  lv_obj_t* bar_fill_ = nullptr;
+  lv_obj_t* row_[3] = {};
+  lv_obj_t* row_title_[3] = {};
+  lv_obj_t* row_sub_[3] = {};
+  lv_obj_t* row_badge_[3] = {};
+  lv_obj_t* btn_[3] = {};
+  lv_obj_t* btn_lbl_[3] = {};
+};
+
 }  // namespace dm

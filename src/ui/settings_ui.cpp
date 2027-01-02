@@ -66,7 +66,7 @@ struct HelpText {
 const HelpText kHelp[] = {
     {">sos", "Starts or stops SOS, as holding the trackball click for 5 s: asks first, only Enter confirms. Not a replacement for 112."},
     {">status", "Shows radio, networks, time, WiFi, GPS, battery and received packets. Click to open; click again to go back."},
-    {"meshcore_name", "Your name on the network: MeshCore's name and Meshtastic's long name. Example: DualMesh_Anna. Empty = DualMesh-XXXX."},
+    {"meshcore_name", "Your name on the network: MeshCore's name and Meshtastic's long name. Example: TASK-Alpha. Empty = TASK-XXXX."},
     {"meshtastic_short_name", "Meshtastic's short name, at most 4 chars, shown in lists and on maps. Example: GEEK. Empty = automatic."},
     {">profile_export", "Saves identity, names, channels, contacts and WiFi in one password-protected file. Afterwards this T-Deck gets a new profile."},
     {">profile_import", "Loads an exported profile (.dmp) from /dualmesh/eksport/ or the SD card root and replaces the current one."},
@@ -180,7 +180,7 @@ const HelpText kHelp[] = {
     {"gps_time", "Set the clock from GPS. It is the most precise source and takes precedence over NTP and mesh."},
     {">nvs", "The chip's internal storage, shared with the launcher and other firmwares. See usage and clear Bluetooth/WiFi data."},
     {">crypto", "Encryption of passwords and keys on SD: off, chip ID, password at start or eFuse (key in the chip)."},
-    {">reset", "Deletes all DualMesh data on SD. Exported profiles and map packs are kept; you can export first."},
+    {">reset", "Deletes all T.A.S.K. Deck data in /dualmesh/ on SD. Exported profiles and map packs are kept."},
     {"!clear_log", "Deletes all log files on the SD card and starts a new log. Click twice."},
     {"!usb_disk", "Restarts so the SD card shows up as a drive on the PC (the radio is off meanwhile). Eject the drive to return."},
 };
@@ -222,7 +222,7 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     // (the key is called meshcore_name for the sake of existing settings.ini files).
     {">status", "Status", Type::Action, 0, 0, 0, 0, false, "(radio, nets, power)", GStatus},
     {">sos", "SOS", Type::Action, 0, 0, 0, 0, false, "(asks first)", GStatus},
-    {"meshcore_name", "Name/Long Name", Type::Text, 0, 31, 0, 0, false, "(DualMesh-XXXX)", GProfile},
+    {"meshcore_name", "Name/Long Name", Type::Text, 0, 31, 0, 0, false, "(TASK-XXXX)", GProfile},
     {"meshtastic_short_name", "Short Name", Type::Text, 0, 4, 0, 0, false, "(auto)", GProfile},
     {">profile_export", "Export profile", Type::Action, 0, 0, 0, 0, false, "(to file on SD)", GProfile},
     {">profile_import", "Import profile", Type::Action, 0, 0, 0, 0, false, "(from file on SD)", GProfile},
@@ -334,11 +334,11 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     {"debug_log", "Debug log", Type::Bool, 0, 1, 1, 0, false, nullptr, GSystem},
     {">nvs", "Internal NVS", Type::Action, 0, 0, 0, 0, false, "(view / clear)", GSystem},
     {">crypto", "SD encryption", Type::Action, 0, 0, 0, 0, false, "(click to view)", GSystem},
-    {">reset", "Reset DualMesh", Type::Action, 0, 0, 0, 0, false, "(Reset all)", GSystem},
+    {">reset", "Reset T.A.S.K. Deck", Type::Action, 0, 0, 0, 0, false, "(Reset all)", GSystem},
     {"!clear_log", "Clear log", Type::Action, 0, 0, 0, 0, false, "(click twice)", GSystem},
     {"!usb_disk", "SD as USB drive", Type::Action, 0, 0, 0, 0, false, "(click twice)", GSystem},
     {">report", "Error report", Type::Action, 0, 0, 0, 0, false, "(crash, QR)", GSystem},
-    {">about", "About DualMesh", Type::Action, 0, 0, 0, 0, false, "(version, license)", GSystem},
+    {">about", "About T.A.S.K. Deck", Type::Action, 0, 0, 0, 0, false, "(version, license)", GSystem},
 };
 const int SettingsUi::kCount = int(sizeof(kDefs) / sizeof(kDefs[0]));
 

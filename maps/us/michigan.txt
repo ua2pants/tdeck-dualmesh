@@ -1,0 +1,8 @@
+# Michigan — 5 pack(s), total 5.9 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-18.pmtiles 1355246543 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-18.pmtiles United States 18 (40.4N-44.0N 89.8W-83.1W)
+United-States-19.pmtiles 1240212030 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-19.pmtiles United States 19 (40.4N-44.0N 83.1W-77.5W)
+United-States-21.pmtiles 1248955470 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-21.pmtiles United States 21 (38.8N-44.1N 95.6W-89.8W)
+United-States-30.pmtiles 1153960760 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-30.pmtiles United States 30 (44.1N-49.4N 94.8W-89.8W)
+United-States-31.pmtiles 1327571620 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-31.pmtiles United States 31 (44.0N-49.4N 89.8W-81.9W)

@@ -1,0 +1,4 @@
+# District of Columbia — 1 pack(s), total 1.3 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-17.pmtiles 1433098790 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-17.pmtiles United States 17 (36.7N-40.4N 78.5W-66.9W)

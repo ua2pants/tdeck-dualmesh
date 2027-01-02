@@ -1,0 +1,7 @@
+# Arizona — 4 pack(s), total 5.0 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-03.pmtiles 1428546214 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-03.pmtiles United States 03 (24.4N-32.5N 109.1W-100.4W)
+United-States-06.pmtiles 1458405582 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-06.pmtiles United States 06 (24.4N-34.7N 125.1W-109.1W)
+United-States-11.pmtiles 937634375 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-11.pmtiles United States 11 (34.7N-38.8N 117.1W-109.1W)
+United-States-12.pmtiles 1533887138 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-12.pmtiles United States 12 (32.5N-38.8N 109.1W-100.4W)

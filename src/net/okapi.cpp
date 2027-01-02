@@ -162,7 +162,7 @@ int toGpx(const char* buf, size_t len, char* err, size_t errn) {
     return -1;
   }
   fputs("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-        "<gpx version=\"1.0\" creator=\"DualMesh (Opencaching OKAPI)\">\n", f);
+        "<gpx version=\"1.0\" creator=\"T.A.S.K. Deck (Opencaching OKAPI)\">\n", f);
   int n = 0;
   static char key[64], fk[32], val[1024];
   static char code[16], name[96], loc[48], type[32], size[16], diff[8], terr[8], hint[1024];
@@ -228,7 +228,7 @@ void task(void*) {
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
   cfg.timeout_ms = 30000;
   cfg.buffer_size = 2048;
-  cfg.user_agent = "DualMesh";
+  cfg.user_agent = "TASK-Deck";
   char* buf = static_cast<char*>(heap_caps_malloc(kMaxResp, MALLOC_CAP_SPIRAM));
   size_t len = 0;
   int status = 0;

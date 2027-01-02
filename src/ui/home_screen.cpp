@@ -193,7 +193,7 @@ void HomeScreen::build(lv_obj_t* parent) {
 
   // --- 3x2 Tile Grid (y=29..209) ---
   static const char* kLabels[HomeTileCount] = {
-      "Messages", "Nodes", "Map", "Contacts", "Settings", "More"};
+      "Crossmesh", "Nodes", "Map", "Contacts", "Settings", "More"};
   for (int i = 0; i < HomeTileCount; ++i) {
     const int col = i % 3;
     const int row = i / 3;
@@ -315,7 +315,7 @@ void HomeScreen::build(lv_obj_t* parent) {
 
 void HomeScreen::update(const HomeState& s) {
   if (!root_) return;
-  setLbl(lbl_name_, s.node_name[0] ? s.node_name : "DualMesh");
+  setLbl(lbl_name_, s.node_name[0] ? s.node_name : "TASK-Deck");
   setLbl(lbl_time_, s.time_str[0] ? s.time_str : "--:--");
 
   // GPS status pill

@@ -1,0 +1,8 @@
+# Mississippi — 5 pack(s), total 5.4 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-01.pmtiles 1134883676 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-01.pmtiles United States 01 (24.4N-30.4N 100.4W-89.8W)
+United-States-02.pmtiles 1081665424 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-02.pmtiles United States 02 (24.4N-32.4N 89.8W-82.4W)
+United-States-04.pmtiles 1178712841 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-04.pmtiles United States 04 (30.4N-32.9N 100.4W-89.8W)
+United-States-07.pmtiles 1309127495 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-07.pmtiles United States 07 (32.4N-35.0N 89.8W-82.4W)
+United-States-14.pmtiles 1099494477 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-14.pmtiles United States 14 (32.9N-38.8N 94.1W-89.8W)

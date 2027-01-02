@@ -172,7 +172,7 @@ void DetectorMgr::startHardwareScan() {
   if (pause_net_) pause_net_();
 
   if (!BLEDevice::getInitialized()) {
-    BLEDevice::init("DualMesh");
+    BLEDevice::init("TASK-Deck");
     ble_inited_here_ = true;
   }
   g_ble_scan = BLEDevice::getScan();

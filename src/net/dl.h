@@ -15,8 +15,8 @@ namespace dl {
 enum class State { Idle, Busy, Done, Failed };
 
 // Known addresses (the repo is public).
-constexpr const char* kRaw = "https://raw.githubusercontent.com/geekgarage/dualmesh/main/";
-constexpr const char* kLatest = "https://github.com/geekgarage/dualmesh/releases/latest/download/";
+constexpr const char* kRaw = "https://raw.githubusercontent.com/ua2pants/task-deck/main/";
+constexpr const char* kLatest = "https://github.com/ua2pants/task-deck/releases/latest/download/";
 
 // Small text file (catalog, version.txt) into memory (at most 64 KB). Get it with text().
 bool startText(const char* url);

@@ -1,0 +1,6 @@
+# Utah — 3 pack(s), total 3.9 GB
+# Bounds: US Census Bureau Cartographic Boundary (public domain).
+# Packs hosted by DualMesh (geekgarage/dualmesh kort-3). Map data © OpenStreetMap contributors (ODbL).
+United-States-11.pmtiles 937634375 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-11.pmtiles United States 11 (34.7N-38.8N 117.1W-109.1W)
+United-States-12.pmtiles 1533887138 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-12.pmtiles United States 12 (32.5N-38.8N 109.1W-100.4W)
+United-States-24.pmtiles 1702298013 0-15 https://github.com/geekgarage/dualmesh/releases/download/kort-3/United-States-24.pmtiles United States 24 (38.8N-44.9N 115.5W-105.6W)

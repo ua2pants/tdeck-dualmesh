@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/app_ui.h"
 #include "net/detector_mgr.h"
+#include "net/us_map_dl.h"
 #include "net/rf_scanner.h"
 
 #include "storage/sd_log.h"
@@ -328,6 +329,7 @@ void AppUi::tick() {
     if (scr_ == ScrChat || scr_ == ScrContacts || scr_ == ScrInbox || scr_ == ScrHome) dirty_ = true;
   }
   if (scr_ == ScrTileDl && tile_dl_ && tile_dl_->takeDirty()) dirty_ = true;
+  if ((scr_ == ScrUsStates || scr_ == ScrUsStatePacks) && v2_.us_map_dl && v2_.us_map_dl->takeDirty()) dirty_ = true;
   if (note_[0] && t - note_ms_ > 4000) {
     note_[0] = 0;
     dirty_ = true;
@@ -396,7 +398,7 @@ void AppUi::handleKey(char c) {
     handlePickerKey(c);
     return;
   }
-  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
+  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || scr_ == ScrMapDlMenu || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
     handleGridKey(c);
     return;
   }
@@ -404,7 +406,7 @@ void AppUi::handleKey(char c) {
     handleHomeKey(c);
     return;
   }
-  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack) && !panelOn()) {
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks) && !panelOn()) {
     handleV2Key(c);
     return;
   }
@@ -1132,7 +1134,7 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     dirty_ = true;
     return;
   }
-  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
+  if (map_grid_open_ || scr_ == ScrTileDl || scr_ == ScrTracksGrid || scr_ == ScrMapDlMenu || (scr_ == ScrSettings && settings_grid_ && !panelOn())) {
     int sx = 0, sy = 0;
     while (acc_x_ >= pps || acc_x_ <= -pps) {
       const int step = acc_x_ > 0 ? 1 : -1;
@@ -1169,7 +1171,7 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     dirty_ = true;
     return;
   }
-  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack) && !panelOn()) {
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks) && !panelOn()) {
     int sx = 0, sy = 0;
     while (acc_x_ >= pps || acc_x_ <= -pps) {
       const int step = acc_x_ > 0 ? 1 : -1;
@@ -1534,7 +1536,7 @@ void AppUi::updNoticeChoose(int sel) {
 void AppUi::updNoticeView(PanelView& v) {
   v.clear();
   snprintf(v.title, sizeof(v.title), "New firmware");
-  snprintf(v.status, sizeof(v.status), "DualMesh %s is available on GitHub", upd_ver_);
+  snprintf(v.status, sizeof(v.status), "T.A.S.K. Deck %s is available on GitHub", upd_ver_);
   v.status_fg = color::Green;
   snprintf(v.status2, sizeof(v.status2), "You have %s", DM_FW_VERSION);
   PanelRow* a = v.add(PanelRow::Item, color::Green, "Update now");
@@ -1891,7 +1893,7 @@ void AppUi::menuRun() {
       } else {
         char hm[8];
         wallclock::formatHm(wallclock::now(), hm, sizeof(hm));
-        snprintf(name, sizeof(name), "DualMesh %s", hm);
+        snprintf(name, sizeof(name), "TASK-Deck %s", hm);
       }
       uint32_t id = 0;
       const bool ok = mt_->sendWaypoint(mt_->dataChannelIndex(), share_lat_, share_lon_, name, "", id);
@@ -2216,7 +2218,7 @@ void AppUi::buildMapGrid(TileGridState& out) const {
   out.selected = (grid_sel_ >= 0 && grid_sel_ < 6) ? grid_sel_ : 0;
 
   snprintf(out.items[0].title, sizeof(out.items[0].title), "Download");
-  snprintf(out.items[0].subtitle, sizeof(out.items[0].subtitle), "WiFi PNG area");
+  snprintf(out.items[0].subtitle, sizeof(out.items[0].subtitle), "States & regions");
   out.items[0].accent_hex = 0x22C55E;
 
   snprintf(out.items[1].title, sizeof(out.items[1].title), "Center GPS");
@@ -2249,8 +2251,9 @@ void AppUi::activateGridTile(int idx) {
     double lat = 0, lon = 0;
     const bool have = mapTarget(lat, lon);
     switch (idx) {
-      case 0:  // Download area
-        openTileDl();
+      case 0:  // Download maps chooser
+        grid_sel_ = 0;
+        switchTo(ScrMapDlMenu);
         break;
       case 1:  // Center GPS
         map_follow_ = true;
@@ -2311,6 +2314,25 @@ void AppUi::activateGridTile(int idx) {
     return;
   }
 
+  if (scr_ == ScrMapDlMenu) {
+    if (idx == 0) {
+      us_state_page_ = 0;
+      us_state_sel_ = 0;
+      if (v2_.us_map_dl) v2_.us_map_dl->openStates();
+      switchTo(ScrUsStates);
+    } else if (idx == 1) {
+      if (v2_.dl_maps_panel) openPanel(v2_.dl_maps_panel);
+      else notify("World catalog unavailable");
+    } else if (idx == 2) {
+      openTileDl();
+    } else if (idx == 3) {
+      if (maps_panel_) openPanel(maps_panel_);
+      else notify("No map manager");
+    }
+    dirty_ = true;
+    return;
+  }
+
   if (scr_ == ScrTracksGrid) {
     if (idx == 0 && track_) {
       if (track_->recording()) { track_->stop(); notify("Track saved"); }
@@ -2354,12 +2376,16 @@ void AppUi::handleGridKey(char c) {
   if (map_grid_open_) buildMapGrid(st);
   else if (scr_ == ScrTileDl && tile_dl_) tile_dl_->buildGrid(st, grid_sel_);
   else if (scr_ == ScrTracksGrid) buildTracksGrid(st);
+  else if (scr_ == ScrMapDlMenu) buildMapDlMenuGrid(st);
+  else if (scr_ == ScrMapDlMenu) buildMapDlMenuGrid(st);
   else buildSettingsGrid(st);
 
   if (c == 0x08 || c == 0x7F || c == 0x1B) {
     if (map_grid_open_) map_grid_open_ = false;
     else if (scr_ == ScrTileDl) switchTo(ScrMap);
     else if (scr_ == ScrTracksGrid) switchTo(ScrMore);
+    else if (scr_ == ScrMapDlMenu) switchTo(ScrMap);
+    else if (scr_ == ScrMapDlMenu) switchTo(ScrMap);
     else goHome();
     return;
   }
@@ -2645,6 +2671,134 @@ void AppUi::openTrack(uint32_t id_hash) {
   }
 }
 
+static void fmtBytesShort(uint64_t b, char* out, size_t n) {
+  if (b >= (950ULL << 20)) snprintf(out, n, "%.1f GB", double(b) / double(1ULL << 30));
+  else if (b >= (1ULL << 20)) snprintf(out, n, "%lu MB", (unsigned long)((b + 524288ULL) >> 20));
+  else snprintf(out, n, "%lu KB", (unsigned long)(b >> 10));
+}
+
+void AppUi::buildMapDlMenuGrid(TileGridState& out) const {
+  out = TileGridState{};
+  snprintf(out.header, sizeof(out.header), "Download Maps");
+  snprintf(out.status, sizeof(out.status), "Offline PNG raster PMTiles (Wi-Fi)");
+  out.status_hex = 0x38BDF8;
+  out.page = 0;
+  out.total_pages = 1;
+  out.show_back = true;
+  snprintf(out.back_label, sizeof(out.back_label), "Map");
+  out.count = 4;
+
+  snprintf(out.items[0].title, sizeof(out.items[0].title), "US by State");
+  snprintf(out.items[0].subtitle, sizeof(out.items[0].subtitle), "50 states + DC");
+  out.items[0].accent_hex = 0x22C55E;
+
+  snprintf(out.items[1].title, sizeof(out.items[1].title), "All Regions");
+  snprintf(out.items[1].subtitle, sizeof(out.items[1].subtitle), "World catalog");
+  out.items[1].accent_hex = 0x38BDF8;
+
+  snprintf(out.items[2].title, sizeof(out.items[2].title), "Around Me");
+  snprintf(out.items[2].subtitle, sizeof(out.items[2].subtitle), "Custom PNG");
+  out.items[2].accent_hex = 0xFBBF24;
+
+  snprintf(out.items[3].title, sizeof(out.items[3].title), "Installed");
+  snprintf(out.items[3].subtitle, sizeof(out.items[3].subtitle), "Manage SD packs");
+  out.items[3].accent_hex = 0xA78BFA;
+
+  out.selected = (grid_sel_ >= 0 && grid_sel_ < out.count) ? grid_sel_ : 0;
+}
+
+void AppUi::buildUsStatesUi(UsStatePickerState& out) const {
+  out = UsStatePickerState{};
+  out.focused = us_state_sel_;
+  if (!v2_.us_map_dl) {
+    snprintf(out.status, sizeof(out.status), "Map downloader unavailable");
+    return;
+  }
+  out.loading = v2_.us_map_dl->statesLoading();
+  const int n = v2_.us_map_dl->stateCount();
+  out.total_pages = n > 0 ? (n + 3) / 4 : 1;
+  out.page = us_state_page_;
+  if (out.page >= out.total_pages) out.page = out.total_pages - 1;
+  if (out.page < 0) out.page = 0;
+  snprintf(out.status, sizeof(out.status), "%s", v2_.us_map_dl->statusMsg());
+  const int start = out.page * 4;
+  for (int i = 0; i < 4 && start + i < n; ++i) {
+    const UsStateEntry& e = v2_.us_map_dl->stateAt(start + i);
+    snprintf(out.rows[i].name, sizeof(out.rows[i].name), "%s", e.name);
+    snprintf(out.rows[i].meta, sizeof(out.rows[i].meta), "%s", e.meta);
+    ++out.row_count;
+  }
+}
+
+void AppUi::buildUsStatePacksUi(UsStatePacksState& out) const {
+  out = UsStatePacksState{};
+  out.focused = us_pack_sel_;
+  if (!v2_.us_map_dl) return;
+  const UsMapDl& dl = *v2_.us_map_dl;
+  snprintf(out.state_name, sizeof(out.state_name), "%s", dl.currentStateName());
+  out.loading = dl.packsLoading();
+  out.downloading = dl.downloading();
+  out.low_space = dl.lowSpace();
+
+  char free_s[16];
+  if (dl.sdFreeBytes() > 0) fmtBytesShort(dl.sdFreeBytes(), free_s, sizeof(free_s));
+  else snprintf(free_s, sizeof(free_s), "No SD");
+  snprintf(out.sd_label, sizeof(out.sd_label), "SD: %s", free_s);
+
+  const int n = dl.packCount();
+  out.total_pages = n > 0 ? (n + 2) / 3 : 1;
+  out.page = us_pack_page_;
+  if (out.page >= out.total_pages) out.page = out.total_pages - 1;
+  if (out.page < 0) out.page = 0;
+
+  if (out.downloading) {
+    uint64_t done = 0, total = 0;
+    uint32_t bps = 0;
+    dl.progress(done, total, bps);
+    out.dl_pct = total ? uint8_t(done * 100 / total) : 0;
+    const int ap = dl.activePack();
+    const char* fn = (ap >= 0 && ap < n) ? dl.packAt(ap).file : "pack";
+    snprintf(out.summary, sizeof(out.summary), "%.22s  %u%%  %lu KB/s", fn, unsigned(out.dl_pct),
+             (unsigned long)(bps / 1024));
+  } else if (dl.statusMsg()[0]) {
+    snprintf(out.summary, sizeof(out.summary), "%s", dl.statusMsg());
+  } else {
+    char tot_s[16], rem_s[16];
+    fmtBytesShort(dl.totalBytes(), tot_s, sizeof(tot_s));
+    fmtBytesShort(dl.remainingBytes(), rem_s, sizeof(rem_s));
+    if (out.low_space) {
+      snprintf(out.summary, sizeof(out.summary), "Low SD space! Need %s, free %s", rem_s, free_s);
+    } else {
+      snprintf(out.summary, sizeof(out.summary), "%d pack(s)  •  %s total  (%s left)", n, tot_s, rem_s);
+    }
+  }
+
+  const int start = out.page * 3;
+  for (int i = 0; i < 3 && start + i < n; ++i) {
+    const UsPackEntry& p = dl.packAt(start + i);
+    UsPackRowUi& r = out.rows[i];
+    snprintf(r.title, sizeof(r.title), "%s", p.name);
+    char sz[16];
+    fmtBytesShort(p.bytes, sz, sizeof(sz));
+    snprintf(r.sub, sizeof(r.sub), "z%s  •  %s", p.zoom, sz);
+    r.active = (dl.downloading() && dl.activePack() == start + i);
+    if (r.active) {
+      snprintf(r.badge, sizeof(r.badge), "%u%% DL", unsigned(out.dl_pct));
+      r.badge_hex = 0x38BDF8;
+    } else if (p.state == 2) {
+      snprintf(r.badge, sizeof(r.badge), "Installed");
+      r.badge_hex = 0x22C55E;
+    } else if (p.state == 1) {
+      snprintf(r.badge, sizeof(r.badge), "%u%% resume", unsigned(p.pct));
+      r.badge_hex = 0xFBBF24;
+    } else {
+      snprintf(r.badge, sizeof(r.badge), "Download");
+      r.badge_hex = 0x94A3B8;
+    }
+    ++out.row_count;
+  }
+}
+
 void AppUi::buildTracksGrid(TileGridState& out) const {
   out = TileGridState{};
   snprintf(out.header, sizeof(out.header), "Tracks");
@@ -2778,7 +2932,13 @@ void AppUi::handleV2Key(char c) {
     if (scr_ == ScrRadios || scr_ == ScrDeviceStatus) {
       settings_grid_ = true;
       switchTo(ScrSettings);
-    } else if (scr_ == ScrDetectorDetail || scr_ == ScrTrack) {
+    } else if (scr_ == ScrUsStates) {
+    if (c == 0x08 || c == 0x7F || c == 0x1B) { switchTo(ScrMapDlMenu); return; }
+    if (c == '\r' || c == '\n') { handleV2Tap(us_state_sel_); return; }
+  } else if (scr_ == ScrUsStatePacks) {
+    if (c == 0x08 || c == 0x7F || c == 0x1B) { switchTo(ScrUsStates); return; }
+    if (c == '\r' || c == '\n') { handleV2Tap(us_pack_sel_); return; }
+  } else if (scr_ == ScrDetectorDetail || scr_ == ScrTrack) {
       switchTo(ScrDetector);
     } else if (scr_ == ScrGpsCompass || scr_ == ScrRfScan || scr_ == ScrDetector) {
       switchTo(ScrMore);
@@ -2862,6 +3022,14 @@ void AppUi::handleV2Trackball(int sx, int sy, bool click) {
   } else if (scr_ == ScrTrack) {
     if (sx != 0) track_btn_sel_ = (track_btn_sel_ + (sx > 0 ? 1 : 3)) % 4;
     if (click) handleV2Tap(track_btn_sel_);
+  } else if (scr_ == ScrUsStates) {
+    if (sy != 0) us_state_sel_ = (us_state_sel_ + (sy > 0 ? 1 : 6)) % 7;
+    else if (sx != 0 && us_state_sel_ >= 4) us_state_sel_ = 4 + ((us_state_sel_ - 4 + (sx > 0 ? 1 : 2)) % 3);
+    if (click) handleV2Tap(us_state_sel_);
+  } else if (scr_ == ScrUsStatePacks) {
+    if (sy != 0) us_pack_sel_ = (us_pack_sel_ + (sy > 0 ? 1 : 5)) % 6;
+    else if (sx != 0 && us_pack_sel_ >= 3) us_pack_sel_ = 3 + ((us_pack_sel_ - 3 + (sx > 0 ? 1 : 2)) % 3);
+    if (click) handleV2Tap(us_pack_sel_);
   }
 }
 
@@ -2910,6 +3078,39 @@ void AppUi::handleV2Tap(int hit) {
       else notify("Insert SD card to save spot");
     } else if (hit == 2) {
       openDetectorDetail(det_detail_id_);
+    }
+  } else if (scr_ == ScrUsStates && v2_.us_map_dl) {
+    const int n = v2_.us_map_dl->stateCount();
+    const int pages = n > 0 ? (n + 3) / 4 : 1;
+    if (hit >= 0 && hit < 4) {
+      const int idx = us_state_page_ * 4 + hit;
+      if (idx < n) {
+        us_pack_page_ = 0;
+        us_pack_sel_ = 3;
+        v2_.us_map_dl->openState(idx);
+        switchTo(ScrUsStatePacks);
+      }
+    } else if (hit == 4) {
+      if (us_state_page_ > 0) --us_state_page_;
+      else if (n == 0) v2_.us_map_dl->openStates();
+    } else if (hit == 5) {
+      if (us_state_page_ + 1 < pages) ++us_state_page_;
+    } else if (hit == 6) {
+      switchTo(ScrMapDlMenu);
+    }
+  } else if (scr_ == ScrUsStatePacks && v2_.us_map_dl) {
+    const int n = v2_.us_map_dl->packCount();
+    const int pages = n > 0 ? (n + 2) / 3 : 1;
+    if (hit >= 0 && hit < 3) {
+      const int idx = us_pack_page_ * 3 + hit;
+      if (idx < n) v2_.us_map_dl->downloadPack(idx);
+    } else if (hit == 3) {
+      if (v2_.us_map_dl->downloading()) v2_.us_map_dl->cancel();
+      else v2_.us_map_dl->downloadAll();
+    } else if (hit == 4) {
+      us_pack_page_ = (us_pack_page_ + 1) % pages;
+    } else if (hit == 5) {
+      switchTo(ScrUsStates);
     }
   }
   dirty_ = true;
