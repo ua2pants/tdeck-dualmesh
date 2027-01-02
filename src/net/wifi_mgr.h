@@ -83,6 +83,7 @@ class WifiMgr {
   void startMinimalTest();
   void finishMinimalTest();  // save a successful test after SD writes resume
   bool minimalTest() const { return minimal_test_; }
+  bool takeMinimalDone() { const bool d = minimal_done_; minimal_done_ = false; return d; }
   bool minimalSucceeded() const { return minimal_ok_; }
   const char* minimalResult() const { return minimal_result_; }
   void disconnect();
@@ -120,6 +121,10 @@ class WifiMgr {
   char cur_pass_[65] = "";
   char pass_summary_[96] = "";
   bool minimal_test_ = false;
+  bool minimal_done_ = false;
+  uint32_t minimal_heap_ms_ = 0;
+  void drainWifiEvents();
+  void finishMinimalConnect();
   Known last_input_ = {};     // latest manual entry or scan selection, RAM only
   bool minimal_ok_ = false, minimal_save_ = false;
   char minimal_result_[64] = "";

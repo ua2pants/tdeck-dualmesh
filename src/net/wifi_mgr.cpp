@@ -37,7 +37,45 @@ volatile bool g_associated = false;
 volatile bool g_log_all_events = false;
 volatile bool g_min_recording = false;
 volatile uint16_t g_min_reason = 0;
-volatile bool g_min_got_ip = false;
+
+struct WifiEvNote {
+  uint8_t ev;
+  uint8_t reason;
+  uint32_t free_heap;
+  uint32_t largest;
+};
+constexpr int kEvNotes = 24;
+WifiEvNote g_ev_notes[kEvNotes];
+volatile uint8_t g_ev_head = 0;
+volatile uint8_t g_ev_tail = 0;
+volatile uint16_t g_ev_dropped = 0;
+portMUX_TYPE g_ev_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void noteWifiEvent(arduino_event_id_t ev, int reason) {
+  portENTER_CRITICAL(&g_ev_mux);
+  const uint8_t next = uint8_t((g_ev_head + 1) % kEvNotes);
+  if (next == g_ev_tail) {
+    ++g_ev_dropped;
+  } else {
+    g_ev_notes[g_ev_head] = {uint8_t(ev), uint8_t(reason),
+                             heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)};
+    g_ev_head = next;
+  }
+  portEXIT_CRITICAL(&g_ev_mux);
+}
+
+bool popWifiEvent(WifiEvNote& out) {
+  bool ok = false;
+  portENTER_CRITICAL(&g_ev_mux);
+  if (g_ev_tail != g_ev_head) {
+    out = g_ev_notes[g_ev_tail];
+    g_ev_tail = uint8_t((g_ev_tail + 1) % kEvNotes);
+    ok = true;
+  }
+  portEXIT_CRITICAL(&g_ev_mux);
+  return ok;
+}
 
 void logWifiHeap(const char* step) {
   DLOG.printf("[WIFI] heap %s: internal free %u, largest %u, min %u\n", step,
@@ -53,16 +91,11 @@ void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
     if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) reason = info.wifi_sta_disconnected.reason;
     else if (ev == ARDUINO_EVENT_WIFI_SCAN_DONE) reason = int(info.wifi_scan_done.status);
     else if (ev == ARDUINO_EVENT_WPS_ER_FAILED) reason = int(info.wps_fail_reason);
-    DLOG.printf("[WIFI] WIFI_EVENT %d %s reason %d, internal free %u, largest %u, min %u\n",
-                int(ev), WiFi.eventName(ev), reason,
-                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
-                unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
-    if (g_min_recording) {
-      if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
-        // Arduino's automatic retry disconnects locally (reason 8); keep the actual error if there was one.
-        if (reason != WIFI_REASON_ASSOC_LEAVE || g_min_reason == 0) g_min_reason = uint16_t(reason);
-      } else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) g_min_got_ip = true;
+    // The Arduino event task has a small stack. Queue the event and print it from loop().
+    noteWifiEvent(ev, reason);
+    if (g_min_recording && ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      // Arduino's automatic retry disconnects locally (reason 8); keep the actual error if there was one.
+      if (reason != WIFI_REASON_ASSOC_LEAVE || g_min_reason == 0) g_min_reason = uint16_t(reason);
     }
   } else {
     if (ev == ARDUINO_EVENT_WIFI_STA_START) logWifiHeap("STA_START");
@@ -679,7 +712,69 @@ void WifiMgr::startNtp() {
   DLOG.dbg("[WIFI] fetching time from %s\n", ntp_server_);
 }
 
+void WifiMgr::drainWifiEvents() {
+  WifiEvNote note;
+  while (popWifiEvent(note)) {
+    DLOG.printf("[WIFI] WIFI_EVENT %u %s reason %u, internal free %u, largest %u\n",
+                unsigned(note.ev), WiFi.eventName(arduino_event_id_t(note.ev)), unsigned(note.reason),
+                unsigned(note.free_heap), unsigned(note.largest));
+  }
+  uint16_t dropped = 0;
+  portENTER_CRITICAL(&g_ev_mux);
+  dropped = g_ev_dropped;
+  g_ev_dropped = 0;
+  portEXIT_CRITICAL(&g_ev_mux);
+  if (dropped) DLOG.printf("[WIFI] WIFI_EVENT log dropped %u events\n", unsigned(dropped));
+}
+
+void WifiMgr::finishMinimalConnect() {
+  drainWifiEvents();
+  minimal_ok_ = WiFi.status() == WL_CONNECTED;
+  const uint16_t reason = g_min_reason ? g_min_reason : g_reason;
+  g_min_recording = false;
+  logWifiHeap("minimal test end");
+  if (minimal_ok_) {
+    state_ = State::Connected;
+    snprintf(minimal_result_, sizeof(minimal_result_), "Connected");
+    const int ki = findKnown(cur_ssid_);
+    minimal_save_ = last_input_.ssid[0] && strcmp(last_input_.ssid, cur_ssid_) == 0 &&
+                    (ki < 0 || strcmp(known_[ki].pass, cur_pass_) != 0);
+    if (minimal_save_) {
+      pending_ = last_input_;
+      pending_.rung = 0;
+    }
+    DLOG.printf("[WIFI] minimal test: Connected, IP %s, after %lu ms\n",
+                WiFi.localIP().toString().c_str(), (unsigned long)(millis() - connect_ms_));
+  } else {
+    state_ = State::Failed;
+    snprintf(minimal_result_, sizeof(minimal_result_), "Failed (reason %u)", unsigned(reason));
+    failReason(err_, sizeof(err_));
+    if (!err_[0]) copyStr(err_, sizeof(err_), minimal_result_);
+    DLOG.printf("[WIFI] minimal test: %s, status %d, associated %d, after %lu ms\n",
+                minimal_result_, int(WiFi.status()), int(g_associated), (unsigned long)(millis() - connect_ms_));
+  }
+  WiFi.setAutoReconnect(false);
+  if (!minimal_ok_ && WiFi.getMode() != WIFI_OFF) WiFi.disconnect(false);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  g_log_all_events = false;
+  minimal_test_ = false;
+  minimal_done_ = true;
+  holdRadio(false);
+  ++version_;
+}
+
 void WifiMgr::tick() {
+  drainWifiEvents();
+  if (minimal_test_) {
+    const uint32_t now = millis();
+    if (WiFi.status() == WL_CONNECTED || uint32_t(now - connect_ms_) >= kConnectTimeoutMs) {
+      finishMinimalConnect();
+    } else if (uint32_t(now - minimal_heap_ms_) >= 5000) {
+      minimal_heap_ms_ = now;
+      logWifiHeap("minimal waiting");
+    }
+    return;
+  }
   if (!enabled_) return;
   // Driver failed for lack of internal RAM: do not retry init from the background.
   // A user Scan calls wifiEnsureDriver(..., true) and may try again.
@@ -1014,78 +1109,48 @@ void WifiMgr::startMinimalTest() {
   g_log_all_events = true;
   g_min_recording = false;
   WiFi.persistent(false);
-  WiFi.setAutoReconnect(false);  // stop the previous attempt from reconnecting while the driver restarts
-  // Discard settings left by earlier ladder attempts (PMF/SAE, protocol) and any previous connection.
-  if (WiFi.getMode() != WIFI_OFF) {
-    WiFi.mode(WIFI_OFF);
-    delay(100);
+  // Do not stop the driver. WiFi.mode(WIFI_OFF) deinitializes it and left scan/connect
+  // unable to finish on v3.3.1.
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+    esp_wifi_scan_stop();
   }
   WiFi.scanDelete();
+  scanning_ = false;
+  if (WiFi.getMode() != WIFI_STA && WiFi.getMode() != WIFI_AP_STA) {
+    if (!wifiEnsureDriver("minimal test", true)) {
+      snprintf(minimal_result_, sizeof(minimal_result_), "Failed (reason 0)");
+      copyStr(err_, sizeof(err_), "Wi-Fi couldn't start: low memory");
+      state_ = State::Failed;
+      g_log_all_events = false;
+      minimal_done_ = true;
+      DLOG.println("[WIFI] minimal test: Wi-Fi couldn't start");
+      return;
+    }
+  }
+  if (WiFi.status() == WL_CONNECTED || WiFi.status() == WL_IDLE_STATUS || state_ == State::Connecting) {
+    WiFi.disconnect(false);
+    delay(150);
+  }
 
   WiFi.setScanMethod(WIFI_FAST_SCAN);  // Arduino default, used by SquachWatch
   WiFi.setAutoReconnect(true);         // Arduino default
   g_reason = 0;
   g_min_reason = 0;
-  g_min_got_ip = false;
   g_associated = false;
   g_min_recording = true;
 
-  logWifiHeap("minimal before WiFi.mode");
-  const bool mode_ok = WiFi.mode(WIFI_STA);
-  wifiDriverState().started = mode_ok && WiFi.getMode() != WIFI_OFF;
-  wifiDriverState().low_mem = !wifiDriverState().started;
   logWifiHeap("minimal before WiFi.begin");
-  wl_status_t st = WL_CONNECT_FAILED;
-  if (wifiDriverState().started) st = WiFi.begin(ssid, pass[0] ? pass : nullptr);
+  const wl_status_t st = WiFi.begin(ssid, pass[0] ? pass : nullptr);
   logWifiHeap("minimal after WiFi.begin");
-  DLOG.printf("[WIFI] minimal: mode ok %d, begin status %d, auto reconnect %d\n",
-              int(mode_ok), int(st), int(WiFi.getAutoReconnect()));
-
-  const uint32_t start = millis();
-  uint32_t next_log = start + 5000;
-  while (wifiDriverState().started && WiFi.status() != WL_CONNECTED &&
-         uint32_t(millis() - start) < kConnectTimeoutMs) {
-    delay(50);
-    if (int32_t(millis() - next_log) >= 0) {
-      logWifiHeap("minimal waiting");
-      next_log += 5000;
-    }
-  }
-  delay(20);  // let the final event log drain if status changed first
-  minimal_ok_ = WiFi.status() == WL_CONNECTED;
-  uint16_t reason = g_min_reason ? g_min_reason : g_reason;
-  g_min_recording = false;
-  logWifiHeap("minimal test end");
-
-  if (minimal_ok_) {
-    state_ = State::Connected;
-    snprintf(minimal_result_, sizeof(minimal_result_), "Connected");
-    const int ki = findKnown(ssid);
-    minimal_save_ = manual && (ki < 0 || strcmp(known_[ki].pass, pass) != 0);
-    if (minimal_save_) {
-      pending_ = last_input_;
-      pending_.rung = 0;
-    }
-    DLOG.printf("[WIFI] minimal test: Connected, IP %s, after %lu ms\n",
-                WiFi.localIP().toString().c_str(), (unsigned long)(millis() - start));
-  } else {
-    state_ = State::Failed;
-    snprintf(minimal_result_, sizeof(minimal_result_), "Failed (reason %u)", unsigned(reason));
-    failReason(err_, sizeof(err_));
-    if (!err_[0]) copyStr(err_, sizeof(err_), minimal_result_);
-    DLOG.printf("[WIFI] minimal test: %s, status %d, associated %d, after %lu ms\n",
-                minimal_result_, int(WiFi.status()), int(g_associated), (unsigned long)(millis() - start));
-  }
-
-  // Restore this firmware's normal management after the diagnostic.
-  WiFi.setAutoReconnect(false);
-  if (!minimal_ok_ && wifiDriverState().started) WiFi.disconnect(false);
-  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  g_log_all_events = false;
-  minimal_test_ = false;
-  holdRadio(false);
-  wipe(pass, sizeof(pass));
+  DLOG.printf("[WIFI] minimal: begin status %d, mode %d, auto reconnect %d\n",
+              int(st), int(WiFi.getMode()), int(WiFi.getAutoReconnect()));
+  connect_ms_ = millis();
+  minimal_heap_ms_ = connect_ms_;
+  minimal_test_ = true;
+  minimal_done_ = false;
+  state_ = State::Connecting;
   ++version_;
+  wipe(pass, sizeof(pass));
 }
 
 void WifiMgr::finishMinimalTest() {

@@ -3,6 +3,13 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.3.2] - 2027-01-02
+
+### Fixed
+- Wi-Fi scan could stop with "scan did not finish" after Test connect (minimal). That test turned the Wi-Fi driver off and started it again, and it blocked the main loop for up to 20 seconds, so a running scan was not collected.
+- The minimal test no longer turns the driver off. It disconnects and calls plain WiFi.begin. The main loop keeps running, so scan results and the connection are checked while the test runs. Only the LoRa radio task and SD log writes are paused.
+- Wi-Fi event lines are queued by the event task and printed from the main loop, so they are not lost if the event task cannot print them.
+
 ## [3.3.1] - 2027-01-02
 
 ### Fixed

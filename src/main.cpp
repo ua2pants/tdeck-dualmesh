@@ -2111,7 +2111,6 @@ static const char* onMenuCheck(const SettingsUi& ui) {
 
 static void runMinimalWifiTest() {
   if (!g_wifi.hasMinimalCredentials()) return;
-  char detail[96];
   dm::lvport::showWifiTest("Connecting...", "Up to 20 seconds", 0);
   dm::DLOG.flush(true);
 
@@ -2133,26 +2132,8 @@ static void runMinimalWifiTest() {
   }
 
   dm::DLOG.setSdWritesPaused(true);
-  dm::lvport::setRefreshPaused(true);
-  dm::DLOG.println("[WIFI] minimal test: LoRa, SD log writes and LVGL paused");
+  dm::DLOG.println("[WIFI] minimal test: LoRa and SD log writes paused; display and Wi-Fi tick keep running");
   g_wifi.startMinimalTest();
-  dm::DLOG.setSdWritesPaused(false);
-  dm::lvport::setRefreshPaused(false);
-  g_radio_test_pause = false;
-  if (radio) xTaskNotify(g_radio_task, kRadioTestPauseBit, eSetBits);
-  dm::DLOG.println("[WIFI] minimal test: LoRa, SD log and LVGL resumed");
-
-  if (g_wifi.minimalSucceeded()) {
-    char ip[20];
-    g_wifi.ipText(ip, sizeof(ip));
-    std::snprintf(detail, sizeof(detail), "%s\n%.32s", ip, g_wifi.ssid());
-    dm::lvport::showWifiTest("Connected", detail, 1);
-  } else {
-    std::snprintf(detail, sizeof(detail), "%.47s\n%.32s", g_wifi.lastError(), g_wifi.ssid());
-    dm::lvport::showWifiTest(g_wifi.minimalResult(), detail, 2);
-  }
-  g_wifi.finishMinimalTest();
-  dm::DLOG.flush(true);
 }
 
 static const char* onMenuAction(const char* key) {
@@ -3914,6 +3895,24 @@ void loop() {
     printStats();
   }
   g_wifi.tick();
+  if (g_wifi.takeMinimalDone()) {
+    dm::DLOG.setSdWritesPaused(false);
+    g_radio_test_pause = false;
+    if (g_radio_task) xTaskNotify(g_radio_task, kRadioTestPauseBit, eSetBits);
+    dm::DLOG.println("[WIFI] minimal test: LoRa and SD log resumed");
+    char detail[96];
+    if (g_wifi.minimalSucceeded()) {
+      char ip[20];
+      g_wifi.ipText(ip, sizeof(ip));
+      std::snprintf(detail, sizeof(detail), "%s\n%.32s", ip, g_wifi.ssid());
+      dm::lvport::showWifiTest("Connected", detail, 1);
+    } else {
+      std::snprintf(detail, sizeof(detail), "%.47s\n%.32s", g_wifi.lastError(), g_wifi.ssid());
+      dm::lvport::showWifiTest(g_wifi.minimalResult(), detail, 2);
+    }
+    g_wifi.finishMinimalTest();
+    dm::DLOG.flush(true);
+  }
   g_mqtt.tick(g_wifi.state() == WifiMgr::State::Connected);
   g_mt_node.tick(millis());
   if (g_nets_started) {
