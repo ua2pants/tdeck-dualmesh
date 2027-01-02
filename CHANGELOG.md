@@ -3,6 +3,13 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.3] - 2027-01-02
+
+### Fixed
+- **WPA3/SAE settings were discarded before connecting.** Arduino-ESP32 2.0.14 WiFi.begin() rebuilds the station config from zero, so the PMF and SAE password-element settings written before begin() were lost. The firmware now calls WiFi.begin(ssid, pass, 0, nullptr, false), reads the config back, sets PMF capable but not required, sae_pwe_h2e = WPA3_SAE_PWE_BOTH and minimum auth WPA2, writes it with esp_wifi_set_config, then calls esp_wifi_connect(). Arduino auto-reconnect stays off; the firmware still reconnects itself.
+- **Disconnect reasons were labeled "Wrong password".** Only reason 202 (AUTH_FAIL) is shown as "Wrong password or security mismatch". Reasons 15 and 204 are "Handshake timed out (check password / move closer)" and are retried once automatically. Reason 2 is "Router rejected auth". The error line always ends with "(reason N)".
+- **Missing password symbols.** Shift+Sym types the printable ASCII characters that the Sym layer did not have: % & ^ = < > [ ] { } | \ ~ and backtick. The password field still shows the typed text unmasked, and the password screen shows a Shift+Sym hint.
+
 ## [3.2.2] - 2027-01-02
 
 ### Fixed

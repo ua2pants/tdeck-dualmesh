@@ -90,7 +90,7 @@ class WifiMgr {
  private:
   void rememberLast(const char* ssid);  // move the connected network to the top of wifi.txt
   void failReason(char* out, size_t n) const;
-  char err_[48] = "";
+  char err_[80] = "";
   void storePending();
   Known pending_ = {};        // network that is saved when the connection succeeds
   bool pending_save_ = false;
@@ -101,6 +101,10 @@ class WifiMgr {
   void startNtp();
   void applyRadioDefaults();
   void applyStaSecurity();
+  void startStaConnect();
+  char cur_pass_[65] = "";
+  
+  bool hs_retried_ = false;
   void holdRadio(bool hold);
   bool tryStartScan();  // one attempt; false = could not start (retry later)
   bool prepareRadioForScan();

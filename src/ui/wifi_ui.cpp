@@ -86,7 +86,7 @@ void WifiUi::view(PanelView& v, int rows) {
   } else if (st == WS::Failed && wifi_->lastError()[0]) {
     snprintf(v.status, sizeof(v.status), "Error: %.50s", wifi_->ssid());
     v.status_fg = color::Red;
-    snprintf(v.status2, sizeof(v.status2), "%.60s", wifi_->lastError());
+    snprintf(v.status2, sizeof(v.status2), "%s", wifi_->lastError());
   } else {
     snprintf(v.status, sizeof(v.status), "WiFi: %s", wifi_->stateText());
     v.status_fg = st == WS::Off ? color::Gray : color::White;
@@ -192,7 +192,7 @@ void WifiUi::view(PanelView& v, int rows) {
     snprintf(v.note, sizeof(v.note), "2.4 GHz only (not 5 GHz).");
     v.note_fg = color::Yellow;
   } else if (input_ == 2) {
-    snprintf(v.note, sizeof(v.note), "Password for %.40s:", in_ssid_);
+    snprintf(v.note, sizeof(v.note), "Password for %.18s. Shift+Sym: extra symbols", in_ssid_);
     v.note_fg = color::Yellow;
   } else {
     snprintf(v.note, sizeof(v.note), LV_SYMBOL_OK " = connected   yellow = saved");

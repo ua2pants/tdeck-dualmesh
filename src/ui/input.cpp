@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "storage/sd_log.h"
 #include "ui/input.h"
+#include "ui/kb_symbols.h"
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -21,20 +22,7 @@ void IRAM_ATTR isrDown() { g_down = g_down + 1; }
 
 // Key matrix from LilyGo's keyboard firmware (Keyboard_ESP32C3): [column][row].
 // 0 = no character (modifier or special key).
-static const char kKeys[5][7] = {
-    {'q', 'w', 0, 'a', 0, ' ', 0},      // [0][2] Sym, [0][4] Alt, [0][6] Mic
-    {'e', 's', 'd', 'p', 'x', 'z', 0},  // [1][6] left Shift
-    {'r', 'g', 't', 0, 'v', 'c', 'f'},  // [2][3] right Shift
-    {'u', 'h', 'y', 0, 'b', 'n', 'j'},  // [3][3] Enter
-    {'o', 'l', 'i', 0, '$', 'm', 'k'},  // [4][3] Backspace
-};
-static const char kSymbols[5][7] = {
-    {'#', '1', 0, '*', 0, 0, '0'},
-    {'2', '4', '5', '@', '8', '7', 0},
-    {'3', '/', '(', 0, '?', '9', '6'},
-    {'_', ':', ')', 0, '!', ',', ';'},
-    {'+', '"', '-', 0, 0, '.', '\''},
-};
+// Character tables: ui/kb_symbols.h (base, Sym, and Shift+Sym).
 
 bool Keyboard::begin(int sda, int scl, uint8_t addr, bool raw) {
   addr_ = addr;
@@ -57,12 +45,11 @@ char Keyboard::mapKey(int col, int row) const {
   const bool sym = prev_[0] & (1u << 2);
   const bool shift = (prev_[1] & (1u << 6)) || (prev_[2] & (1u << 3));
   if (col == 0 && row == 6 && !sym) return 0x1E;  // Mic (without Sym): the emoji picker
-  char c = sym ? kSymbols[col][row] : kKeys[col][row];
-  if (!c && sym) c = kKeys[col][row];  // e.g. space with Sym held down
-  // Alt + letter: a global symbol (Alt + e = €), looked up by the UI in the symbol layout.
+  // Shift+Sym adds printable ASCII that the Sym layer does not have.
+  char c = kbsym::map(col, row, sym, shift);
+  // Alt + letter: a global symbol (Alt + e = euro), looked up by the UI in the symbol layout.
   const bool alt = prev_[0] & (1u << 4);
   if (alt && !sym && c >= 'a' && c <= 'z') return char(kAltFlag | uint8_t(c));
-  if (shift && c >= 'a' && c <= 'z') c = char(c - 32);
   return c;
 }
 

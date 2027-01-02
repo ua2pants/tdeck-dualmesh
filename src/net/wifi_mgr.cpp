@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "net/wifi_mgr.h"
+#include "wifi_reason.h"
 #include "net/wifi_driver.h"
 
 #include <Arduino.h>
@@ -179,16 +180,19 @@ void WifiMgr::applyRadioDefaults() {
 // password-element methods, no RSSI threshold, minimum security WPA (so WPA2, WPA3 and
 // mixed modes are all accepted), all-channel scan when connecting.
 void WifiMgr::applyStaSecurity() {
-  const wifi_mode_t m = WiFi.getMode();
-  if (m != WIFI_STA && m != WIFI_AP_STA) WiFi.mode(WIFI_STA);
+  // Called AFTER WiFi.begin(..., false). Arduino 2.0.14 WiFi.begin() rebuilds the STA
+  // config from zero, so settings written before begin() are lost.
   wifi_config_t cfg{};
   if (esp_wifi_get_config(WIFI_IF_STA, &cfg) != ESP_OK) return;
   cfg.sta.pmf_cfg.capable = true;
   cfg.sta.pmf_cfg.required = false;
   cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
   cfg.sta.threshold.rssi = -127;
+  if (cfg.sta.password[0]) cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
   cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-  esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  const esp_err_t e = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  DLOG.printf("[WIFI] STA security: pmf capable, SAE PWE both, min auth WPA2, set_config %s\n",
+              esp_err_to_name(e));
 }
 
 void WifiMgr::holdRadio(bool hold) {
@@ -386,14 +390,23 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
   err_[0] = 0;
   g_reason = 0;
   g_associated = false;
-  // Apply WPA3 settings before connecting: changing the config after WiFi.begin() can
-  // interrupt the connection attempt.
-  applyStaSecurity();
-  WiFi.begin(ssid, pass && *pass ? pass : nullptr);
+  copyStr(cur_pass_, sizeof(cur_pass_), pass);
+  hs_retried_ = false;
+  startStaConnect();
   state_ = State::Connecting;
   connect_ms_ = millis();
   ++version_;
   DLOG.printf("[WIFI] connecting to \"%s\"%s\n", ssid, hidden ? " (hidden)" : "");
+}
+
+void WifiMgr::startStaConnect() {
+  // Prepare the STA config without connecting, then apply WPA3/SAE settings, then connect.
+  // WiFi.begin() with connect=true would overwrite sae_pwe_h2e and pmf_cfg.
+  WiFi.setAutoReconnect(false);  // firmware reconnects itself
+  WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr, 0, nullptr, false);
+  applyStaSecurity();
+  const esp_err_t e = esp_wifi_connect();
+  if (e != ESP_OK) DLOG.printf("[WIFI] esp_wifi_connect: %s\n", esp_err_to_name(e));
 }
 
 void WifiMgr::disconnect() {
@@ -468,22 +481,7 @@ void WifiMgr::rememberLast(const char* ssid) {
 
 // ESP-IDF's reason codes (wifi_err_reason_t) as text, at most 40 characters.
 void WifiMgr::failReason(char* out, size_t n) const {
-  const uint16_t r = g_reason;
-  const char* t = nullptr;
-  switch (r) {
-    case 2: case 15: case 202: case 204: t = "Wrong password (authentication failed)"; break;
-    case 201: t = "The network was not found"; break;
-    case 203: t = "The router refused association"; break;
-    case 205: t = "The connection failed"; break;
-    case 17: t = "The router refused (security settings)"; break;
-    case 23: t = "Needs 802.1X login (not supported)"; break;
-    case 5: t = "The router is full (too many devices)"; break;
-    case 4: case 200: t = "No reply from the router"; break;
-    case 0: t = g_associated ? "No IP address from the router (DHCP)" : "No reply (timeout)"; break;
-    default: break;
-  }
-  if (t) snprintf(out, n, "%s", t);
-  else snprintf(out, n, "Refused by the router (code %u)", unsigned(r));
+  wifireason::format(out, n, g_reason, g_associated);
 }
 
 void WifiMgr::startNtp() {
@@ -639,6 +637,15 @@ void WifiMgr::tick() {
       if (!scanning_ && !scan_pending_) holdRadio(false);
     } else if (int32_t(millis() - connect_ms_) > int32_t(kConnectTimeoutMs) || st == WL_CONNECT_FAILED) {
       // (fresh clock: connect() may have stamped connect_ms_ after `now` in this call)
+      if (wifireason::handshakeTimeout(g_reason) && !hs_retried_) {
+        hs_retried_ = true;
+        DLOG.printf("[WIFI] handshake timed out (reason %u), retrying once\n", unsigned(g_reason));
+        g_reason = 0;
+        startStaConnect();
+        connect_ms_ = millis();
+        ++version_;
+        return;
+      }
       failReason(err_, sizeof(err_));
       DLOG.printf("[WIFI] could not connect to \"%s\": %s (reason %u, status %d)\n", cur_ssid_, err_,
                   unsigned(g_reason), int(st));
