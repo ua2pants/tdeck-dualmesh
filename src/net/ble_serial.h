@@ -39,6 +39,7 @@ class BleSerial {
   void end();  // turns BLE fully off (does not free the stack; requires a restart for RAM)
   bool started() const { return started_; }
   bool connected() const;
+  void setAdvertisingPaused(bool pause);
   // Put a frame in the send queue (sent with at least 60 ms in between). false = queue full.
   bool writeFrame(const uint8_t* data, size_t len);
   bool writeBusy() const;

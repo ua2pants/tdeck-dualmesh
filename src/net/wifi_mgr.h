@@ -20,6 +20,7 @@
 #include <esp_err.h>
 #include <cstddef>
 #include <cstdint>
+#include "wifi_ladder.h"
 
 namespace dm {
 
@@ -36,12 +37,15 @@ class WifiMgr {
     bool known;
     bool hidden_ap = false;    // AP does not broadcast its name (ssid is empty)
     uint8_t bssid[6] = {};
+    uint8_t auth = 0;
+    uint8_t phy = 0;
   };
   enum class ScanResult : uint8_t { None, Ok, Empty, Failed };
   struct Known {
     char ssid[33];
     char pass[65];
     bool hidden;
+    uint8_t rung = 0;  // connect ladder rung that last succeeded
   };
 
   void begin(SdStore* store);
@@ -86,6 +90,8 @@ class WifiMgr {
   uint32_t lastNtpMs() const { return ntp_ms_; }  // millis() at the latest NTP sync (0 = never)
   // Why the latest attempt failed (at most 40 characters; empty = no error).
   const char* lastError() const { return err_; }
+  int connectTry() const { return ladder_try_; }
+  int connectTries() const { return wifiladder::kRungs; }
 
  private:
   void rememberLast(const char* ssid);  // move the connected network to the top of wifi.txt
@@ -105,6 +111,13 @@ class WifiMgr {
   char cur_pass_[65] = "";
   
   bool hs_retried_ = false;
+  wifiladder::Ladder ladder_;
+  int ladder_try_ = 0;
+  bool ladder_wait_ = false;
+  uint32_t ladder_next_ms_ = 0;
+  void rememberRung();
+  void preferWifiRadio(bool on);
+  bool findScanAp(uint8_t bssid[6], uint8_t& channel, uint8_t& auth, uint8_t& phy) const;
   void holdRadio(bool hold);
   bool tryStartScan();  // one attempt; false = could not start (retry later)
   bool prepareRadioForScan();

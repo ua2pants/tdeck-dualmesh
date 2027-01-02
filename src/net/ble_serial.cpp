@@ -120,6 +120,12 @@ void BleSerial::end() {
   DLOG.println("[BLE] turned off");
 }
 
+void BleSerial::setAdvertisingPaused(bool pause) {
+  if (!started_ || !g_server) return;
+  if (pause) g_server->getAdvertising()->stop();
+  else if (g_server->getConnectedCount() == 0) g_server->getAdvertising()->start();
+}
+
 bool BleSerial::connected() const { return started_ && g_connected; }
 
 bool BleSerial::writeFrame(const uint8_t* data, size_t len) {

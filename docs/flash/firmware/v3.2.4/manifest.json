@@ -1,0 +1,17 @@
+{
+  "name": "T.A.S.K. Deck",
+  "version": "v3.2.4",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "task-deck-tdeck-plus-v3.2.4-merged.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+#include "wifi_ladder.h"
 // SPDX-License-Identifier: MIT
 #include "ui/wifi_ui.h"
 
@@ -81,7 +82,8 @@ void WifiUi::view(PanelView& v, int rows) {
     wifi_->ipText(ip, sizeof(ip));
     snprintf(v.status2, sizeof(v.status2), "IP %s   signal %d dBm", ip, wifi_->rssi());
   } else if (st == WS::Connecting) {
-    snprintf(v.status, sizeof(v.status), "Connecting to %.40s ...", wifi_->ssid());
+    snprintf(v.status, sizeof(v.status), "Connecting to %.28s (try %d/%d)", wifi_->ssid(),
+             wifi_->connectTry(), wifi_->connectTries());
     v.status_fg = color::Yellow;
   } else if (st == WS::Failed && wifi_->lastError()[0]) {
     snprintf(v.status, sizeof(v.status), "Error: %.50s", wifi_->ssid());
@@ -156,8 +158,8 @@ void WifiUi::view(PanelView& v, int rows) {
         } else {
           snprintf(w.label, sizeof(w.label), "%s%.32s", cur ? LV_SYMBOL_OK " " : "", e.ssid);
         }
-        snprintf(w.value, sizeof(w.value), "%s%d dBm  %s", e.known ? "saved" : "", int(e.rssi),
-                 e.secure ? "locked" : "open");
+        snprintf(w.value, sizeof(w.value), "%d dBm %s", int(e.rssi),
+                 e.secure ? dm::wifiladder::authName(e.auth) : "open");
         w.fg = cur ? color::Green : (e.known ? color::Yellow : color::White);
         break;
       }

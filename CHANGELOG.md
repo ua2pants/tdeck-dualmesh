@@ -3,6 +3,14 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.4] - 2027-01-02
+
+### Fixed
+- **Starlink Wi-Fi failed with "Router rejected auth (reason 2)".** The same T-Deck Plus joins that network, including the main dual-band SSID, when SquachWatch is installed. SquachWatch and upstream DualMesh both use Arduino-ESP32 2.0.14 and a plain WiFi.mode(WIFI_STA) + WiFi.begin(ssid, pass). v3.2.1 through v3.2.3 changed the minimum security to WPA and, from v3.2.3, rewrote PMF and SAE settings after WiFi.begin(..., false).
+- The first connect attempt is now that plain path: no setMinSecurity, no PMF/SAE edits. If it fails with reason 2 (AUTH_EXPIRE), 15, 204, 202, 205, or a timeout, the firmware tries the next method and shows "Connecting ... (try N/5)". Later methods: PMF capable with SAE both, SAE hunt-and-peck, WPA2-PSK with PMF off, and lock to the scanned BSSID and channel. The method that succeeds is stored as a fourth field in /sd/dualmesh/wifi.txt and tried first next time.
+- While connecting, coexistence prefers Wi-Fi (ESP_COEX_PREFER_WIFI), Wi-Fi modem sleep is off, and MeshCore/Meshtastic BLE advertising is paused without dropping an existing phone connection. Detector BLE scans stay paused by the existing radio hold. Those settings are restored after success, failure, disconnect, or turning Wi-Fi off.
+- The scan list shows the AP security (WPA2, WPA2/WPA3, WPA3, and so on). The serial log prints auth mode, channel and BSSID for each connect try, and after a successful join also the AP PHY modes (b/g/n).
+
 ## [3.2.3] - 2027-01-02
 
 ### Fixed

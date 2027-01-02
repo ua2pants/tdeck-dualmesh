@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "net/wifi_mgr.h"
 #include "wifi_reason.h"
+#include "wifi_ladder.h"
 #include "net/wifi_driver.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_sntp.h>
 #include <esp_wifi.h>
+#include <esp_coexist.h>
 
 #include "wifi_scan_logic.h"
 
@@ -103,6 +105,8 @@ void WifiMgr::setEnabled(bool on, bool persist) {
     scan_user_ = false;
     n_nets_ = 0;
     cur_ssid_[0] = 0;
+    preferWifiRadio(false);
+    ladder_wait_ = false;
     holdRadio(false);
     DLOG.println("[WIFI] turned off");
   }
@@ -129,6 +133,11 @@ void WifiMgr::load() {
     copyStr(k.ssid, sizeof(k.ssid), line);
     copyStr(k.pass, sizeof(k.pass), pass);
     k.hidden = hid && *hid == '1';
+    k.rung = 0;
+    if (hid) {
+      char* rung = std::strchr(hid, '\t');
+      if (rung) k.rung = uint8_t(wifiladder::parseRung(rung + 1));
+    }
   }
   sdcrypt::closeRead(f);
   DLOG.printf("[WIFI] %d saved networks\n", n_known_);
@@ -139,7 +148,7 @@ bool WifiMgr::save() {
   if (!f) return false;
   std::fprintf(f, "; DualMesh WiFi networks (SECRET): ssid<TAB>password<TAB>hidden\n");
   for (int i = 0; i < n_known_; ++i)
-    std::fprintf(f, "%s\t%s\t%d\n", known_[i].ssid, known_[i].pass, known_[i].hidden ? 1 : 0);
+    std::fprintf(f, "%s\t%s\t%d\t%d\n", known_[i].ssid, known_[i].pass, known_[i].hidden ? 1 : 0, int(known_[i].rung));
   return sdcrypt::commit(f, kFile);
 }
 
@@ -170,7 +179,7 @@ void WifiMgr::applyRadioDefaults() {
   // v3.2.2: no country change. The default country already scans channels 1-13, which
   // covers the US channels 1-11.
   // Accept WPA/WPA2/WPA3 (threshold is a minimum; WPA3 and WPA2/WPA3 mixed are above WPA2).
-  WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
+  // Leave the Arduino default minimum security (WPA2). SquachWatch and upstream DualMesh do not change it.
   // Scan every channel when connecting, so a network on any channel is found.
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setAutoReconnect(false);
@@ -180,19 +189,74 @@ void WifiMgr::applyRadioDefaults() {
 // password-element methods, no RSSI threshold, minimum security WPA (so WPA2, WPA3 and
 // mixed modes are all accepted), all-channel scan when connecting.
 void WifiMgr::applyStaSecurity() {
-  // Called AFTER WiFi.begin(..., false). Arduino 2.0.14 WiFi.begin() rebuilds the STA
-  // config from zero, so settings written before begin() are lost.
   wifi_config_t cfg{};
   if (esp_wifi_get_config(WIFI_IF_STA, &cfg) != ESP_OK) return;
+  const int rung = ladder_.rung();
+  cfg.sta.threshold.rssi = -127;
+  cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  cfg.sta.transition_disable = 0;
   cfg.sta.pmf_cfg.capable = true;
   cfg.sta.pmf_cfg.required = false;
   cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-  cfg.sta.threshold.rssi = -127;
   if (cfg.sta.password[0]) cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-  cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  if (rung == 2) {
+    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_HUNT_AND_PECK;
+  } else if (rung == 3 || rung == 4) {
+    // WPA3 requires PMF. A station that is not PMF-capable cannot use SAE,
+    // so a WPA2/WPA3 transition AP is joined with WPA2-PSK.
+    cfg.sta.pmf_cfg.capable = false;
+    cfg.sta.pmf_cfg.required = false;
+  }
+  uint8_t bssid[6] = {};
+  uint8_t channel = 0, auth = 0, phy = 0;
+  const bool have = findScanAp(bssid, channel, auth, phy);
+  if (rung == 4 && have) {
+    cfg.sta.bssid_set = true;
+    memcpy(cfg.sta.bssid, bssid, 6);
+    cfg.sta.channel = channel;
+  }
   const esp_err_t e = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-  DLOG.printf("[WIFI] STA security: pmf capable, SAE PWE both, min auth WPA2, set_config %s\n",
+  DLOG.printf("[WIFI] rung %d (%s): pmf %d/%d sae %d set_config %s\n", rung, wifiladder::rungName(rung),
+              int(cfg.sta.pmf_cfg.capable), int(cfg.sta.pmf_cfg.required), int(cfg.sta.sae_pwe_h2e),
               esp_err_to_name(e));
+}
+
+bool WifiMgr::findScanAp(uint8_t bssid[6], uint8_t& channel, uint8_t& auth, uint8_t& phy) const {
+  int best = -1, hidden = -1, hidden_n = 0;
+  for (int i = 0; i < n_nets_; ++i) {
+    if (!nets_[i].hidden_ap && strcmp(nets_[i].ssid, cur_ssid_) == 0) {
+      if (best < 0 || nets_[i].rssi > nets_[best].rssi) best = i;
+    }
+    if (nets_[i].hidden_ap) { hidden = i; ++hidden_n; }
+  }
+  if (best < 0 && hidden_n == 1) best = hidden;
+  if (best < 0) return false;
+  memcpy(bssid, nets_[best].bssid, 6);
+  channel = nets_[best].channel;
+  auth = nets_[best].auth;
+  phy = nets_[best].phy;
+  return true;
+}
+
+void WifiMgr::rememberRung() {
+  const int i = findKnown(cur_ssid_);
+  if (i < 0) return;
+  const uint8_t r = uint8_t(ladder_.rung());
+  if (known_[i].rung == r) return;
+  known_[i].rung = r;
+  save();
+  DLOG.printf("[WIFI] remembered connect method %d (%s) for \"%s\"\n", int(r), wifiladder::rungName(r), cur_ssid_);
+}
+
+void WifiMgr::preferWifiRadio(bool on) {
+  if (on) {
+    esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+    WiFi.setSleep(false);
+    esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+  } else {
+    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
+    WiFi.setSleep(true);
+  }
 }
 
 void WifiMgr::holdRadio(bool hold) {
@@ -275,6 +339,7 @@ bool WifiMgr::blockingScanFallback() {
     e.rssi = int8_t(WiFi.RSSI(i));
     e.channel = uint8_t(WiFi.channel(i));
     e.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    e.auth = uint8_t(WiFi.encryptionType(i));
     nt = wifiscan::insertAp(tmp, nt, kMaxNets, e);
   }
   n_nets_ = 0;
@@ -286,6 +351,8 @@ bool WifiMgr::blockingScanFallback() {
     e.rssi = tmp[i].rssi;
     e.channel = tmp[i].channel;
     e.secure = tmp[i].secure;
+    e.auth = tmp[i].auth;
+    e.phy = tmp[i].phy;
     e.known = !e.hidden_ap && findKnown(e.ssid) >= 0;
   }
   WiFi.scanDelete();
@@ -392,6 +459,13 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
   g_associated = false;
   copyStr(cur_pass_, sizeof(cur_pass_), pass);
   hs_retried_ = false;
+  ladder_wait_ = false;
+  int preferred = 0;
+  const int ki = findKnown(ssid);
+  if (ki >= 0) preferred = known_[ki].rung;
+  ladder_.begin(preferred);
+  ladder_try_ = 0;
+  preferWifiRadio(true);
   startStaConnect();
   state_ = State::Connecting;
   connect_ms_ = millis();
@@ -400,9 +474,29 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
 }
 
 void WifiMgr::startStaConnect() {
-  // Prepare the STA config without connecting, then apply WPA3/SAE settings, then connect.
-  // WiFi.begin() with connect=true would overwrite sae_pwe_h2e and pmf_cfg.
-  WiFi.setAutoReconnect(false);  // firmware reconnects itself
+  WiFi.setAutoReconnect(false);
+  esp_wifi_disconnect();
+  delay(150);
+  ++ladder_try_;
+  const int rung = ladder_.rung();
+  uint8_t bssid[6] = {};
+  uint8_t channel = 0, auth = 0, phy = 0;
+  const bool have = findScanAp(bssid, channel, auth, phy);
+  if (have) {
+    DLOG.printf("[WIFI] try %d/%d rung %d (%s): \"%s\" auth %s (%u) ch %u bssid %02X:%02X:%02X:%02X:%02X:%02X\n",
+                ladder_try_, wifiladder::kRungs, rung, wifiladder::rungName(rung), cur_ssid_,
+                wifiladder::authName(auth), unsigned(auth), unsigned(channel),
+                bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+  } else {
+    DLOG.printf("[WIFI] try %d/%d rung %d (%s): \"%s\" not in the last scan\n",
+                ladder_try_, wifiladder::kRungs, rung, wifiladder::rungName(rung), cur_ssid_);
+  }
+  if (WiFi.getMode() != WIFI_STA && WiFi.getMode() != WIFI_AP_STA) WiFi.mode(WIFI_STA);
+  if (rung == 0) {
+    // Plain path, same as SquachWatch: WiFi.begin(ssid, pass), no PMF/SAE edits.
+    WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr);
+    return;
+  }
   WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr, 0, nullptr, false);
   applyStaSecurity();
   const esp_err_t e = esp_wifi_connect();
@@ -415,7 +509,10 @@ void WifiMgr::disconnect() {
     ntp_started_ = false;
   }
   WiFi.disconnect(false);
+  preferWifiRadio(false);
+  ladder_wait_ = false;
   if (enabled_) state_ = State::Idle;
+  holdRadio(false);
   cur_ssid_[0] = 0;
   auto_left_ = 0;  // the user disconnected: no automatic attempts
   ++version_;
@@ -590,6 +687,7 @@ void WifiMgr::tick() {
           e.rssi = int8_t(WiFi.RSSI(i));
           e.channel = uint8_t(WiFi.channel(i));
           e.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+          e.auth = uint8_t(WiFi.encryptionType(i));
           nt = wifiscan::insertAp(tmp, nt, kMaxNets, e);
         }
         if (!failed || scan_user_) {
@@ -602,6 +700,8 @@ void WifiMgr::tick() {
             e.rssi = tmp[i].rssi;
             e.channel = tmp[i].channel;
             e.secure = tmp[i].secure;
+            e.auth = tmp[i].auth;
+            e.phy = tmp[i].phy;
             e.known = !e.hidden_ap && findKnown(e.ssid) >= 0;
           }
         }
@@ -621,6 +721,11 @@ void WifiMgr::tick() {
     }
   }
   const wl_status_t st = WiFi.status();
+  if (ladder_wait_ && state_ == State::Connecting && int32_t(millis() - ladder_next_ms_) >= 0) {
+    ladder_wait_ = false;
+    startStaConnect();
+    connect_ms_ = millis();
+  }
   if (state_ == State::Connecting) {
     if (st == WL_CONNECTED) {
       state_ = State::Connected;
@@ -628,21 +733,33 @@ void WifiMgr::tick() {
       try_last_ = false;
       err_[0] = 0;
       if (pending_save_) storePending();
+      rememberRung();
       rememberLast(cur_ssid_);
       ++version_;
       DLOG.printf("[WIFI] connected to \"%s\", IP %s, %d dBm\n", cur_ssid_,
                   WiFi.localIP().toString().c_str(), int(WiFi.RSSI()));
+
+      wifi_ap_record_t ap{};
+      if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        DLOG.printf("[WIFI] AP auth %s (%u) ch %u bssid %02X:%02X:%02X:%02X:%02X:%02X phy %s%s%s\n",
+                    wifiladder::authName(uint8_t(ap.authmode)), unsigned(ap.authmode), unsigned(ap.primary),
+                    ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5],
+                    ap.phy_11b ? "b" : "", ap.phy_11g ? "g" : "", ap.phy_11n ? "n" : "");
+      }
       memLog("WiFi connected");
       if (ntp_on_) startNtp();
+      preferWifiRadio(false);
       if (!scanning_ && !scan_pending_) holdRadio(false);
-    } else if (int32_t(millis() - connect_ms_) > int32_t(kConnectTimeoutMs) || st == WL_CONNECT_FAILED) {
+    } else if (!ladder_wait_ && (int32_t(millis() - connect_ms_) > int32_t(kConnectTimeoutMs) || st == WL_CONNECT_FAILED)) {
       // (fresh clock: connect() may have stamped connect_ms_ after `now` in this call)
-      if (wifireason::handshakeTimeout(g_reason) && !hs_retried_) {
-        hs_retried_ = true;
-        DLOG.printf("[WIFI] handshake timed out (reason %u), retrying once\n", unsigned(g_reason));
+      if ((wifiladder::shouldAdvance(g_reason) || g_reason == 0 || g_reason == 205) && ladder_.advance()) {
+        DLOG.printf("[WIFI] connect failed (reason %u) on try %d/%d, next rung %d (%s)\n",
+                    unsigned(g_reason), ladder_try_, wifiladder::kRungs, ladder_.rung(),
+                    wifiladder::rungName(ladder_.rung()));
         g_reason = 0;
-        startStaConnect();
-        connect_ms_ = millis();
+        esp_wifi_disconnect();
+        ladder_wait_ = true;
+        ladder_next_ms_ = millis() + 400;
         ++version_;
         return;
       }
@@ -656,6 +773,7 @@ void WifiMgr::tick() {
       state_ = State::Failed;
       ++version_;
       if (auto_conn_) autoFailed("could not connect");
+      preferWifiRadio(false);
       if (!scanning_ && !scan_pending_ && !auto_conn_) holdRadio(false);
     }
   } else if (state_ == State::Connected && st != WL_CONNECTED) {

@@ -48,6 +48,8 @@ struct Ap {
   uint8_t channel;
   bool secure;
   bool hidden;  // empty SSID (the AP does not broadcast its name)
+  uint8_t auth = 0;   // wifi_auth_mode_t from the scan
+  uint8_t phy = 0;    // bit0 11b, bit1 11g, bit2 11n
 };
 
 inline bool ssidIsHidden(const char* ssid) {

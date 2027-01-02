@@ -2892,6 +2892,10 @@ static void startNets() {
   g_wifi.setRadioHoldFn([](bool hold) {
     g_det_mgr.setRadioHold(hold);
     g_rf_scan.setWifiHold(hold);
+    // Stop BLE advertising while the Wi-Fi screen owns the radio. Existing
+    // phone connections stay up; coexistence prefers Wi-Fi during connect.
+    g_ble.setAdvertisingPaused(hold);
+    g_mt_ble.setPaused(hold);
   });
   g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
   g_det_mgr.setFollowerConfig(loadFollowerCfg());
