@@ -15,7 +15,7 @@ import time
 
 Import("env")  # noqa: F821  (SCons)
 
-PROJECT_NAME = "DualMesh"
+PROJECT_NAME = "T.A.S.K. Deck"
 MAGIC = 0xABCD5432
 
 

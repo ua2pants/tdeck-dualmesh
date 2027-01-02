@@ -459,6 +459,11 @@ void AppUi::handleKey(char c) {
     if (c == '\r' || c == '\n') alertAck();
     return;
   }
+  if (region_prompt_) {
+    if (c == '\r' || c == '\n') regionPromptChoose(region_sel_);
+    else if (c == 0x08 || c == 0x7F || c == 0x1B) regionPromptChoose(1);
+    return;
+  }
   if (upd_notice_) {  // popup about new firmware: Enter selects, Backspace/Esc = Later
     if (c == '\r' || c == '\n') updNoticeChoose(upd_sel_);
     else if (c == 0x08 || c == 0x7F || c == 0x1B) updNoticeChoose(1);
@@ -836,6 +841,10 @@ void AppUi::handleTap(int x, int y) {
       alertAck();
       return;
     }
+    if (region_prompt_ && !sos_confirm_) {
+      if (r == 0 || r == 1) regionPromptChoose(r);
+      return;
+    }
     if (upd_notice_ && !sos_confirm_) {  // popup: row 0 = Update now, 1 = Later
       if (r == 0 || r == 1) updNoticeChoose(r);
       return;
@@ -1003,6 +1012,7 @@ void AppUi::switchTo(Screen s) {
   if (scr_ == ScrChat) draftLoad();
   map_grid_open_ = false;
   picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
   if (scr_ == ScrContacts) refreshContacts();
   if (scr_ == ScrInbox) refreshInbox();
   if (scr_ == ScrSettings && prev != ScrSettings) {
@@ -1172,6 +1182,18 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
   if (alert_on_ && !sos_confirm_) {  // an alarm: a click acknowledges
     acc_x_ = acc_y_ = 0;
     if (e.click) alertAck();
+    return;
+  }
+  if (region_prompt_ && !sos_confirm_) {
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      region_sel_ = step > 0 ? 1 : 0;
+      lockAxis(2);
+    }
+    acc_x_ = 0;
+    if (e.click) regionPromptChoose(region_sel_);
+    dirty_ = true;
     return;
   }
   if (upd_notice_ && !sos_confirm_) {  // popup about new firmware: up/down selects, click runs
@@ -1502,9 +1524,10 @@ void AppUi::draw(bool force) {
   last_draw_ms_ = millis();
   dirty_ = false;
   // Subscreen, Status or SOS confirmation: the data model is drawn by lvDrawPanel.
-  lv_panel_ = sos_confirm_ || alert_on_ || upd_notice_ || scr_ == ScrStatus || panelOn();
+  lv_panel_ = sos_confirm_ || alert_on_ || upd_notice_ || region_prompt_ || scr_ == ScrStatus || panelOn();
   if (sos_confirm_) sosConfirmView(pview_);
   else if (alert_on_ && alert_view_) alert_view_(pview_);
+  else if (region_prompt_) regionPromptView(pview_);
   else if (upd_notice_) updNoticeView(pview_);
   else if (panelOn()) panel_->view(pview_, kPanelRows);  // also a panel over the map
   else if (scr_ == ScrStatus) status_panel_.view(pview_, kPanelRows);
@@ -1595,6 +1618,33 @@ void AppUi::alertAck() {
   alert_on_ = false;
   dirty_ = true;
   if (alert_ack_) alert_ack_();
+}
+
+
+void AppUi::showRegionPrompt(RegionChoiceFn done) {
+  region_done_ = done;
+  region_sel_ = 1;  // default No, so a stray click does not change the region
+  region_prompt_ = true;
+  dirty_ = true;
+}
+
+void AppUi::regionPromptChoose(int sel) {
+  region_prompt_ = false;
+  dirty_ = true;
+  if (region_done_) region_done_(sel == 0);
+}
+
+void AppUi::regionPromptView(PanelView& v) {
+  v.clear();
+  snprintf(v.title, sizeof(v.title), "Switch Meshtastic to US?");
+  snprintf(v.status, sizeof(v.status), "Meshtastic is set to EU_868.");
+  v.status_fg = color::Yellow;
+  snprintf(v.status2, sizeof(v.status2), "MeshCore is USA, or GPS is in North America.");
+  PanelRow* a = v.add(PanelRow::Item, color::Green, "Yes");
+  if (a) a->sel = region_sel_ == 0;
+  PanelRow* b = v.add(PanelRow::Item, color::White, "No");
+  if (b) b->sel = region_sel_ == 1;
+  snprintf(v.hint, sizeof(v.hint), "Click: choose   Backspace: No");
 }
 
 void AppUi::updNoticeChoose(int sel) {
@@ -2018,6 +2068,7 @@ void AppUi::menuRun() {
 
 void AppUi::goHome() {
   picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
   map_grid_open_ = false;
   menu_open_ = false;
   tab_focus_ = false;
@@ -2027,6 +2078,7 @@ void AppUi::goHome() {
 
 void AppUi::openTileDl() {
   picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
   map_grid_open_ = false;
   menu_open_ = false;
   if (panel_) openPanel(nullptr);
@@ -2230,7 +2282,7 @@ void AppUi::buildSettingsGrid(TileGridState& out) const {
   out = TileGridState{};
   snprintf(out.header, sizeof(out.header), "Settings");
   const int base_groups = menu_ ? menu_->groupCount() : 0;
-  const int total = 2 + base_groups;  // 0: Radios, 1: Device Status, 2..: SettingsUi groups
+  const int total = 3 + base_groups;  // 0: Radios, 1: Device Status, 2: Maps, 3..: SettingsUi groups
   const int pages = (total + 5) / 6;
   out.total_pages = pages < 1 ? 1 : pages;
   out.page = grid_page_ < 0 ? 0 : (grid_page_ >= out.total_pages ? out.total_pages - 1 : grid_page_);
@@ -2257,8 +2309,12 @@ void AppUi::buildSettingsGrid(TileGridState& out) const {
       snprintf(it.title, sizeof(it.title), "Device Status");
       snprintf(it.subtitle, sizeof(it.subtitle), "Battery, power");
       it.accent_hex = 0xFACC15;
+    } else if (slot == 2) {
+      snprintf(it.title, sizeof(it.title), "Maps");
+      snprintf(it.subtitle, sizeof(it.subtitle), "Download maps");
+      it.accent_hex = 0x22C55E;
     } else {
-      const int g = slot - 2;
+      const int g = slot - 3;
       const char* gn = menu_->groupName(g);
       if (std::strncmp(gn, "Keyboard", 8) == 0) snprintf(it.title, sizeof(it.title), "Input");
       else snprintf(it.title, sizeof(it.title), "%s", gn);
@@ -2432,7 +2488,11 @@ void AppUi::activateGridTile(int idx) {
       switchTo(ScrDeviceStatus);
       return;
     }
-    const int g = slot - 2;
+    if (slot == 2) {
+      switchTo(ScrMapDlMenu);
+      return;
+    }
+    const int g = slot - 3;
     if (g >= 0 && g < menu_->groupCount()) {
       menu_->openOnlyGroup(g);
       settings_grid_ = false;
@@ -2591,7 +2651,13 @@ void AppUi::buildPickerState(BigPickerState& out) const {
 }
 
 void AppUi::pickerChoose(int global_idx) {
-  if (picker_kind_ == PickSettingsEnum && menu_) menu_->selectEnumOption(global_idx);
+  if (picker_kind_ == PickSettingsEnum && menu_) {
+    menu_->selectEnumOption(global_idx);
+    if (menu_->radioPick()) {
+      menu_->saveRadioPick();
+      menu_->setRadioPick(false);
+    }
+  }
   else if (picker_kind_ == PickTileRadius && tile_dl_) tile_dl_->setRadiusIndex(global_idx);
   else if (picker_kind_ == PickTileZoom && tile_dl_) tile_dl_->setZoomIndex(global_idx);
   else if (picker_kind_ == PickTheme) {
@@ -2600,6 +2666,7 @@ void AppUi::pickerChoose(int global_idx) {
     notify(theme::name(theme::current()));
   }
   picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
   dirty_ = true;
 }
 
@@ -2608,6 +2675,7 @@ void AppUi::handlePickerKey(char c) {
   buildPickerState(st);
   if (c == 0x08 || c == 0x7F || c == 0x1B) {
     picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
     return;
   }
   if (c >= '1' && c <= '4') {
@@ -2660,6 +2728,7 @@ void AppUi::handlePickerTap(int hit) {
     picker_slot_ = 0;
   } else if (hit == 101) {
     picker_kind_ = PickNone;
+    if (menu_) menu_->setRadioPick(false);
   } else if (hit >= 0 && hit < st.page_count) {
     pickerChoose(st.global_idx[hit]);
   }
@@ -3294,7 +3363,7 @@ void AppUi::handleV2Key(char c) {
     else if (c == '\t') openRfScan(rf_tab_ ^ 1);
     else if (c == '\r' || c == '\n') handleV2Tap(rf_btn_sel_ == 0 ? 20 : 21);
   } else if (scr_ == ScrRadios) {
-    if (c == '\r' || c == '\n' || c == ' ') handleV2Tap(radios_sel_ == 2 ? 100 : radios_sel_);
+    if (c == '\r' || c == '\n' || c == ' ') handleV2Tap(radios_sel_ == 4 ? 100 : radios_sel_);
   } else if (scr_ == ScrFollowerAlert) {
     if (c == '\r' || c == '\n') handleV2Tap(fol_alert_sel_);
   } else if (scr_ == ScrFollowerDetail) {
@@ -3320,8 +3389,8 @@ void AppUi::handleV2Trackball(int sx, int sy, bool click) {
   } else if (scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus) {
     if (click) handleV2Key(0x08);
   } else if (scr_ == ScrRadios) {
-    if (sy != 0) radios_sel_ = (radios_sel_ + (sy > 0 ? 1 : 2)) % 3;
-    if (click) handleV2Tap(radios_sel_ == 2 ? 100 : radios_sel_);
+    if (sy != 0) radios_sel_ = (radios_sel_ + (sy > 0 ? 1 : 4)) % 5;
+    if (click) handleV2Tap(radios_sel_ == 4 ? 100 : radios_sel_);
   } else if (scr_ == ScrRfScan) {
     if (sx != 0) rf_btn_sel_ ^= 1;
     if (sy != 0) openRfScan(rf_tab_ ^ 1);
@@ -3398,6 +3467,11 @@ void AppUi::handleV2Tap(int hit) {
     else if ((hit == 0 || hit == 1) && v2_.toggle_radio) {
       v2_.toggle_radio(hit);
       notify("Radio updated (restart to apply)");
+    } else if ((hit == 2 || hit == 3) && menu_) {
+      const char* key = hit == 2 ? "meshtastic_region" : "meshcore_preset";
+      menu_->setRadioPick(true);
+      if (menu_->selectKey(key)) openPicker(PickSettingsEnum);
+      else menu_->setRadioPick(false);
     }
   } else if (scr_ == ScrRfScan) {
     if (hit == 10) openRfScan(0);

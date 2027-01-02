@@ -175,6 +175,9 @@ class AppUi {
   // open, e.g. open Update firmware) and "Later". Shown once per version per boot.
   using UpdateOpenFn = void (*)();
   void showUpdateNotice(const char* ver, UpdateOpenFn open);
+  // One-time "Switch Meshtastic to US?" prompt. yes=true only when the user chooses Yes.
+  using RegionChoiceFn = void (*)(bool yes);
+  void showRegionPrompt(RegionChoiceFn done);
   // An alarm over everything (family mode): view fills the panel on every draw (live values), ack is
   // called when it is acknowledged (Enter, a click or a tap). It wakes the screen.
   using AlertViewFn = void (*)(PanelView& v);
@@ -430,6 +433,11 @@ class AppUi {
   bool sos_confirm_ = false;
   uint32_t sos_confirm_ms_ = 0;
   bool upd_notice_ = false;      // popup: new firmware
+  bool region_prompt_ = false;
+  int region_sel_ = 0;
+  RegionChoiceFn region_done_ = nullptr;
+  void regionPromptView(PanelView& v);
+  void regionPromptChoose(int sel);
   bool alert_on_ = false;        // popup: an alarm (family)
   AlertViewFn alert_view_ = nullptr;
   AlertAckFn alert_ack_ = nullptr;

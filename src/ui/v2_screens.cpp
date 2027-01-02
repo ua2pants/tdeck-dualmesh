@@ -438,15 +438,21 @@ void RadiosScreen::build(lv_obj_t* parent) {
   const char* titles[2] = {"Meshtastic", "MeshCore"};
   const uint32_t acc[2] = {kGreen, kBlue};
   for (int i = 0; i < 2; ++i) {
-    lv_obj_t* c = makeRect(root_, 8, 46 + i * 92, 304, 84, kTile, 10);
+    lv_obj_t* c = makeRect(root_, 8, 42 + i * 62, 304, 58, kTile, 10);
     setBorder(c, kBorder, 1);
     card_[i] = c;
-    makeRect(c, 6, 10, 5, 64, acc[i], 2);
-    makeLbl(c, 18, 6, 160, titles[i], 20, kWhite);
-    state_lbl_[i] = makeLbl(c, 200, 10, 92, "ON", 14, acc[i], LV_TEXT_ALIGN_RIGHT);
-    desc_lbl_[i]  = makeLbl(c, 18, 36, 276, "", 12, 0xCBD5E1);
-    rx_lbl_[i]    = makeLbl(c, 18, 56, 276, "Last RX: --", 12, kMuted);
+    makeRect(c, 6, 8, 5, 42, acc[i], 2);
+    makeLbl(c, 18, 4, 160, titles[i], 18, kWhite);
+    state_lbl_[i] = makeLbl(c, 190, 6, 104, "ON", 14, acc[i], LV_TEXT_ALIGN_RIGHT);
+    desc_lbl_[i]  = makeLbl(c, 18, 28, 200, "", 12, 0xCBD5E1);
+    rx_lbl_[i]    = makeLbl(c, 150, 28, 146, "", 12, kMuted, LV_TEXT_ALIGN_RIGHT);
   }
+  btn_region_ = makeRect(root_, 8, 168, 304, 32, kTile, 8);
+  setBorder(btn_region_, kGreen, 1);
+  region_lbl_ = makeLbl(btn_region_, 10, 6, 284, "Meshtastic region", 16, kWhite);
+  btn_preset_ = makeRect(root_, 8, 204, 304, 32, kTile, 8);
+  setBorder(btn_preset_, kBlue, 1);
+  preset_lbl_ = makeLbl(btn_preset_, 10, 6, 284, "MeshCore preset", 16, kWhite);
 }
 
 void RadiosScreen::setVisible(bool v) {
@@ -469,18 +475,29 @@ void RadiosScreen::update(const RadiosState& s) {
     setLbl(state_lbl_[i], on[i] ? "ON (tap)" : "OFF (tap)");
     lv_obj_set_style_text_color(state_lbl_[i], hex(on[i] ? acc[i] : kMuted), 0);
     setLbl(desc_lbl_[i], desc[i][0] ? desc[i] : "US 915 MHz");
-    char rb[64];
-    if (has[i]) std::snprintf(rb, sizeof(rb), "Last RX: %d dBm  SNR %.1f dB", int(rssi[i]), snr[i]);
-    else std::snprintf(rb, sizeof(rb), "Last RX: none yet");
+    char rb[48];
+    if (has[i]) std::snprintf(rb, sizeof(rb), "%d dBm  SNR %.1f", int(rssi[i]), snr[i]);
+    else std::snprintf(rb, sizeof(rb), "no RX yet");
     setLbl(rx_lbl_[i], rb);
   }
-  styleBtn(btn_back_, false, s.selected == 2);
+  char line[64];
+  std::snprintf(line, sizeof(line), "Meshtastic region: %s", s.mt_region[0] ? s.mt_region : "US");
+  setLbl(region_lbl_, line);
+  std::snprintf(line, sizeof(line), "MeshCore preset: %s", s.mc_preset[0] ? s.mc_preset : "USA");
+  setLbl(preset_lbl_, line);
+  lv_obj_set_style_bg_color(btn_region_, hex(s.selected == 2 ? 0x223449 : 0x162634), 0);
+  setBorder(btn_region_, s.selected == 2 ? kBlue : kGreen, s.selected == 2 ? 3 : 1);
+  lv_obj_set_style_bg_color(btn_preset_, hex(s.selected == 3 ? 0x223449 : 0x162634), 0);
+  setBorder(btn_preset_, s.selected == 3 ? kBlue : kBlue, s.selected == 3 ? 3 : 1);
+  styleBtn(btn_back_, false, s.selected == 4);
 }
 
 int RadiosScreen::hitTest(int x, int y) const {
   if (y < 42 && x >= 200) return 100;
-  if (y >= 46 && y < 130) return 0;
-  if (y >= 138 && y < 222) return 1;
+  if (y >= 42 && y < 100) return 0;
+  if (y >= 104 && y < 162) return 1;
+  if (y >= 168 && y < 200) return 2;
+  if (y >= 204 && y < 236) return 3;
   return -1;
 }
 

@@ -209,6 +209,9 @@ struct AppUi::LvChat {
   int nlocs = 0;
   lv_obj_t* mcross[4] = {};    // crosshair in the middle of the map when it does not follow GPS (4 lines)
   lv_obj_t* mempty = nullptr;  // no maps on SD
+  lv_obj_t* mmenu = nullptr;   // bottom-right Menu button
+  lv_obj_t* mhint = nullptr;   // "Menu" hint
+  lv_obj_t* mdl = nullptr;     // Download maps, when no packs
   lv_obj_t* pqr = nullptr;
   lv_obj_t* about_logo = nullptr;      // QR code (Panel::qrText): small to the right of the list, large on the left
   int pqr_size = 0;
@@ -735,6 +738,47 @@ void AppUi::lvBuildChat() {
   lv_label_set_long_mode(c->mempty, LV_LABEL_LONG_WRAP);
   setText(c->mempty,
                     "No maps on the SD card.\n\nPut a .pmtiles file in /dualmesh/maps/ (e.g. with Settings > System > SD as USB drive). Map packs are made with tools/maps/make_map.py.");
+  c->mmenu = lv_label_create(c->mp);
+  lv_obj_add_flag(c->mmenu, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_size(c->mmenu, 78, 44);
+  lv_obj_set_style_text_font(c->mmenu, &dm_font_14, 0);
+  lv_obj_set_style_text_color(c->mmenu, themeWhite(), 0);
+  lv_obj_set_style_text_align(c->mmenu, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_top(c->mmenu, 12, 0);
+  lv_obj_set_style_bg_color(c->mmenu, themeHex(0x0284C7), 0);
+  lv_obj_set_style_bg_opa(c->mmenu, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(c->mmenu, 8, 0);
+  lv_obj_align(c->mmenu, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+  lv_label_set_text(c->mmenu, "Menu");
+  lv_obj_add_flag(c->mmenu, LV_OBJ_FLAG_HIDDEN);
+
+  c->mhint = lv_label_create(c->mp);
+  lv_obj_add_flag(c->mhint, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_style_text_font(c->mhint, &dm_font_14, 0);
+  lv_obj_set_style_text_color(c->mhint, themeWhite(), 0);
+  lv_obj_set_style_bg_color(c->mhint, themeBlack(), 0);
+  lv_obj_set_style_bg_opa(c->mhint, LV_OPA_60, 0);
+  lv_obj_set_style_pad_hor(c->mhint, 6, 0);
+  lv_obj_set_style_pad_ver(c->mhint, 2, 0);
+  lv_obj_set_style_radius(c->mhint, 6, 0);
+  lv_label_set_text(c->mhint, LV_SYMBOL_BULLET " Menu");
+  lv_obj_align(c->mhint, LV_ALIGN_BOTTOM_RIGHT, -90, -16);
+  lv_obj_add_flag(c->mhint, LV_OBJ_FLAG_HIDDEN);
+
+  c->mdl = lv_label_create(c->mp);
+  lv_obj_add_flag(c->mdl, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_size(c->mdl, 200, 52);
+  lv_obj_set_style_text_font(c->mdl, &dm_font_20, 0);
+  lv_obj_set_style_text_color(c->mdl, themeWhite(), 0);
+  lv_obj_set_style_text_align(c->mdl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_top(c->mdl, 14, 0);
+  lv_obj_set_style_bg_color(c->mdl, themeHex(0x16A34A), 0);
+  lv_obj_set_style_bg_opa(c->mdl, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(c->mdl, 10, 0);
+  lv_obj_align(c->mdl, LV_ALIGN_CENTER, 0, 28);
+  lv_label_set_text(c->mdl, "Download maps");
+  lv_obj_add_flag(c->mdl, LV_OBJ_FLAG_HIDDEN);
+
   lv_obj_add_flag(c->mp, LV_OBJ_FLAG_HIDDEN);
 
   // Special characters: a bar with the variants; the selected character is enlarged.
@@ -2225,6 +2269,16 @@ void AppUi::lvDrawMap() {
       lv_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(b);
     }
+    lv_obj_clear_flag(c->mmenu, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(c->mmenu);
+    lv_obj_clear_flag(c->mhint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(c->mhint);
+    if (map_ && map_->hasMaps()) lv_obj_add_flag(c->mdl, LV_OBJ_FLAG_HIDDEN);
+    else {
+      lv_obj_clear_flag(c->mdl, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_move_foreground(c->mdl);
+      lv_obj_align(c->mempty, LV_ALIGN_CENTER, 0, -36);
+    }
     for (lv_obj_t* r : c->mcross) {
       if (map_follow_) {
         lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
@@ -2238,6 +2292,9 @@ void AppUi::lvDrawMap() {
     lv_obj_add_flag(c->mapinfo, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(c->mattr, LV_OBJ_FLAG_HIDDEN);
     for (lv_obj_t* b : c->mbtn) lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(c->mmenu, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(c->mhint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(c->mdl, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -2438,6 +2495,22 @@ bool AppUi::lvTap(int x, int y) {
     return true;
   }
   if (scr_ == ScrMap) {  // the zoom/GPS buttons (a slightly larger field than the button)
+    if (c->mdl && !lv_obj_has_flag(c->mdl, LV_OBJ_FLAG_HIDDEN)) {
+      lv_area_t a;
+      lv_obj_get_coords(c->mdl, &a);
+      if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) {
+        switchTo(ScrMapDlMenu);
+        return true;
+      }
+    }
+    if (c->mmenu && !lv_obj_has_flag(c->mmenu, LV_OBJ_FLAG_HIDDEN)) {
+      lv_area_t a;
+      lv_obj_get_coords(c->mmenu, &a);
+      if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) {
+        openMapMenu();
+        return true;
+      }
+    }
     for (int i = 0; i < 4; ++i) {
       if (!c->mbtn[i] || lv_obj_has_flag(c->mbtn[i], LV_OBJ_FLAG_HIDDEN)) continue;
       lv_area_t a;

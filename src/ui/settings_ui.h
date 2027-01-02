@@ -96,6 +96,10 @@ class SettingsUi {
   int selectedEnumCurrent() const;
   const char* selectedLabel() const;
   void selectEnumOption(int i);
+  bool selectKey(const char* key);
+  void setRadioPick(bool on) { radio_pick_ = on; }
+  bool radioPick() const { return radio_pick_; }
+  void saveRadioPick() { save(); }
 
  private:
   enum class Type : uint8_t { Bool, Int, Enum, Text, Action };
@@ -153,6 +157,7 @@ class SettingsUi {
   // sel_: setting no.; kCount = Save, kCount + 1 = Cancel; negative = group header
   // (-1 - group). top_ = top shown row.
   int sel_ = -1, top_ = 0;
+  bool radio_pick_ = false;
   // The groups are folded from boot (the user's wish 17 Nov 2026); a click opens/closes.
   bool open_[GCount] = {};
   bool onHeader() const { return sel_ < 0; }

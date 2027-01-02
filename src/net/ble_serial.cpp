@@ -122,8 +122,10 @@ void BleSerial::end() {
 
 void BleSerial::setAdvertisingPaused(bool pause) {
   if (!started_ || !g_server) return;
-  if (pause) g_server->getAdvertising()->stop();
-  else if (g_server->getConnectedCount() == 0) g_server->getAdvertising()->start();
+  auto* adv = g_server->getAdvertising();
+  if (!adv) return;
+  if (pause) adv->stop();
+  else if (g_server->getConnectedCount() == 0) adv->start();
 }
 
 bool BleSerial::connected() const { return started_ && g_connected; }

@@ -36,6 +36,7 @@
 #include "storage/sd_crypt.h"
 #include "storage/sd_store.h"
 #include "ui/app_ui.h"
+#include "region_prompt.h"
 #include "ui/input.h"
 #include "ui/keymap.h"
 #include "ui/channels_ui.h"
@@ -1914,7 +1915,7 @@ static void logSettings(const char* why) {
 static void startSdLog() {
   dm::DLOG.begin(g_store.mounted());
   // The version is in every log file, so the bug report page can find it in a log from the SD card.
-  dm::DLOG.printf("[LOG] DualMesh %s (%s)\n", DM_FW_VERSION, DM_GIT_REV);
+  dm::DLOG.printf("[LOG] %s %s (%s)\n", DM_PRODUCT_NAME, DM_FW_VERSION, DM_GIT_REV);
   dm::DLOG.printf("[LOG] debug log %s (Settings > System > Debug log)\n", dm::DLOG.debug() ? "on" : "off");
   if (dm::DLOG.active())
     dm::DLOG.printf("[LOG] logging to SD: %s (boot: %s)\n", dm::DLOG.fileName(),
@@ -3071,6 +3072,8 @@ static void startNets() {
     out.mc_on = g_store.getInt("meshcore_enabled", 1) != 0;
     snprintf(out.mt_desc, sizeof(out.mt_desc), "%s (%.3f MHz)", g_radio_desc[0], g_mt_freq_hz / 1e6);
     snprintf(out.mc_desc, sizeof(out.mc_desc), "%s (%.3f MHz)", g_radio_desc[1], g_mc_freq_hz / 1e6);
+    snprintf(out.mt_region, sizeof(out.mt_region), "%s", setting("meshtastic_region", "US"));
+    snprintf(out.mc_preset, sizeof(out.mc_preset), "%s", setting("meshcore_preset", "USA"));
     out.mt_has_rx = g_mt_has_rx;
     out.mt_rssi = g_mt_last_rssi;
     out.mt_snr = g_mt_last_snr_q4 / 4.0f;
@@ -3614,6 +3617,33 @@ static void updateCheckTick() {
   }
 }
 
+
+static void onRegionPrompt(bool yes) {
+  g_store.set("mt_region_prompt_done", "1");
+  if (yes) {
+    g_store.set("meshtastic_region", "US");
+    g_store.save();
+    dm::DLOG.println("[RADIO] Meshtastic region set to US from the prompt - restarting");
+    g_restart_at = millis() + 1500;
+  } else {
+    g_store.save();
+    dm::DLOG.println("[RADIO] Meshtastic region left unchanged (EU_868)");
+  }
+}
+
+static void maybeShowRegionPrompt() {
+  static bool shown = false;
+  if (shown) return;
+  const bool done = g_store.getInt("mt_region_prompt_done", 0) != 0;
+  const dm::GpsFix& f = g_gps.fix();
+  if (!dm::regionprompt::shouldPrompt(done, setting("meshtastic_region", "US"),
+                                    setting("meshcore_preset", "USA"),
+                                    f.valid, f.lat_e7, f.lon_e7)) return;
+  shown = true;
+  g_ui.showRegionPrompt(onRegionPrompt);
+  dm::DLOG.println("[RADIO] asking whether to switch Meshtastic from EU_868 to US");
+}
+
 void loop() {
   static uint32_t last = millis();
   {  // Opencaching: a finished download -> load the caches again and show the message
@@ -3871,6 +3901,7 @@ void loop() {
   g_ota_ui.tick();
   bleConnectTick();
   updateCheckTick();
+  maybeShowRegionPrompt();
   if (g_restart_at && int32_t(millis() - g_restart_at) >= 0) {
     if (g_restart_launcher) {
       // The launcher only starts at power-on and after deep sleep; a software restart goes

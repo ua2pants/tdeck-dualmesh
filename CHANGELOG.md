@@ -3,6 +3,18 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.5] - 2027-01-02
+
+### Fixed
+- **Pressing Connect crashed the T-Deck.** The backtrace decodes to pm_set_sleep_type, called from wifi_set_ps_process. v3.2.4 called WiFi.setSleep(false) when a connection started. ESP-IDF aborts there when Wi-Fi modem sleep is turned off while Bluetooth is enabled. The detector starts the Bluetooth controller even when the phone Bluetooth setting is off. Connect no longer disables modem sleep. Coexistence still prefers Wi-Fi, and BLE advertising is paused only when that BLE stack is started and its advertising object exists.
+- The boot log now says T.A.S.K. Deck instead of DualMesh, and the app description uses the same name.
+
+### Added
+- One-time prompt "Switch Meshtastic to US?" when Meshtastic is EU_868 and either the MeshCore preset is USA or the GPS fix is in North America. Yes saves US and restarts. No leaves EU_868. The answer is remembered.
+- Settings > Radios now has big buttons for Meshtastic region and MeshCore preset. The Meshtastic region list starts with US.
+- The map screen has a bottom-right Menu button (78 x 44) and a "Menu" hint. With no map packs, a centered Download maps button opens the download chooser. Settings has a Maps tile that opens the same chooser.
+- The existing Meshtastic Region setting is also under Settings, second page, Meshtastic tile, Region.
+
 ## [3.2.4] - 2027-01-02
 
 ### Fixed

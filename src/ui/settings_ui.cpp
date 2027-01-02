@@ -905,7 +905,20 @@ void SettingsUi::openOnlyGroup(int g) {
 }
 
 bool SettingsUi::selectedIsEnum() const {
-  return onItem() && kDefs[sel_].type == Type::Enum && !lockedBy(sel_);
+  if (!onItem() || kDefs[sel_].type != Type::Enum) return false;
+  if (radio_pick_) return true;
+  return !lockedBy(sel_);
+}
+
+bool SettingsUi::selectKey(const char* key) {
+  if (!key) return false;
+  for (int i = 0; i < kCount; ++i) {
+    if (std::strcmp(kDefs[i].key, key) != 0) continue;
+    if (kDefs[i].type != Type::Enum) return false;
+    sel_ = i;
+    return true;
+  }
+  return false;
 }
 
 int SettingsUi::selectedEnumCount() const {

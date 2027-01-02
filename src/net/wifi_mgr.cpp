@@ -249,13 +249,14 @@ void WifiMgr::rememberRung() {
 }
 
 void WifiMgr::preferWifiRadio(bool on) {
+  // Do not disable Wi-Fi modem sleep. ESP-IDF aborts in pm_set_sleep_type when
+  // modem sleep is turned off while Bluetooth is enabled. The detector starts
+  // the BLE controller even if phone Bluetooth is off (v3.2.4 connect crash).
+  const esp_err_t coex = esp_coex_preference_set(on ? ESP_COEX_PREFER_WIFI : ESP_COEX_PREFER_BALANCE);
+  if (coex != ESP_OK) DLOG.printf("[WIFI] coexistence preference: %s\n", esp_err_to_name(coex));
   if (on) {
-    esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
-    WiFi.setSleep(false);
-    esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
-  } else {
-    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
-    WiFi.setSleep(true);
+    const esp_err_t proto = esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    if (proto != ESP_OK) DLOG.printf("[WIFI] set protocol: %s\n", esp_err_to_name(proto));
   }
 }
 

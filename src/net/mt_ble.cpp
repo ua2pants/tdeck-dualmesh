@@ -145,11 +145,13 @@ void MtBle::notify() {
 
 void MtBle::setPaused(bool pause) {
   if (!started_ || !g_server) return;
+  auto* adv = g_server->getAdvertising();
+  if (!adv) return;
   if (pause) {
     g_adv_restart = 0;
-    g_server->getAdvertising()->stop();
+    adv->stop();
   } else if (!g_connected) {
-    g_server->getAdvertising()->start();
+    adv->start();
   }
 }
 

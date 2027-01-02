@@ -68,7 +68,9 @@ struct RadiosState {
   int16_t mc_rssi = 0;
   float mc_snr = 0.0f;
   bool mc_has_rx = false;
-  int selected = 0;  // 0 = MT, 1 = MC, 2 = Back
+  int selected = 0;  // 0 = MT, 1 = MC, 2 = Meshtastic region, 3 = MeshCore preset, 4 = Back
+  char mt_region[24] = "";
+  char mc_preset[28] = "";
 };
 
 class RadiosScreen {
@@ -77,7 +79,7 @@ class RadiosScreen {
   void setVisible(bool v);
   lv_obj_t* root() const { return root_; }
   void update(const RadiosState& s);
-  int hitTest(int x, int y) const;  // 0 = toggle MT, 1 = toggle MC, 100 = Back
+  int hitTest(int x, int y) const;  // 0 = toggle MT, 1 = toggle MC, 2 = MT region, 3 = MC preset, 100 = Back
  private:
   lv_obj_t* root_ = nullptr;
   lv_obj_t* card_[2] = {};
@@ -85,6 +87,10 @@ class RadiosScreen {
   lv_obj_t* desc_lbl_[2] = {};
   lv_obj_t* rx_lbl_[2] = {};
   lv_obj_t* btn_back_ = nullptr;
+  lv_obj_t* btn_region_ = nullptr;
+  lv_obj_t* btn_preset_ = nullptr;
+  lv_obj_t* region_lbl_ = nullptr;
+  lv_obj_t* preset_lbl_ = nullptr;
 };
 
 // ---- Settings > Device Status ----
