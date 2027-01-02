@@ -187,7 +187,7 @@ void WifiUi::view(PanelView& v, int rows) {
     v.note_fg = color::Yellow;
   } else if (!input_ && wifi_->enabled() && !wifi_->scanning() && wifi_->scanAttempted() &&
              wifi_->lastScanResult() == WifiMgr::ScanResult::Empty) {
-    snprintf(v.note, sizeof(v.note), "2.4 GHz only (5 GHz not seen). Enter name manually.");
+    snprintf(v.note, sizeof(v.note), "2.4 GHz only (not 5 GHz).");
     v.note_fg = color::Yellow;
   } else if (input_ == 2) {
     snprintf(v.note, sizeof(v.note), "Password for %.40s:", in_ssid_);
