@@ -149,10 +149,16 @@ void DetectorMgr::begin(Gps* gps, SdStore* sd, VoidFn pause_net, VoidFn resume_n
   pause_net_ = pause_net;
   resume_net_ = resume_net;
   g_inst = this;
+  loadIgnores();
 }
 
 void DetectorMgr::setBackgroundEnabled(bool on) {
   bg_enabled_ = on;
+  updateRunningState();
+}
+
+void DetectorMgr::setFollowerConfig(const FollowerConfig& cfg) {
+  follower_cfg_ = cfg;
   updateRunningState();
 }
 
@@ -162,7 +168,8 @@ void DetectorMgr::setForeground(bool open) {
 }
 
 void DetectorMgr::updateRunningState() {
-  const bool want = fg_open_ || bg_enabled_;
+  const bool learning = (learn_.state() == LearnSession::Scanning);
+  const bool want = fg_open_ || bg_enabled_ || follower_cfg_.enabled || learning;
   if (want && !running_) startHardwareScan();
   else if (!want && running_) stopHardwareScan();
 }
@@ -194,7 +201,6 @@ void DetectorMgr::startHardwareScan() {
   wifi_busy_ = false;
   next_wifi_ms_ = millis() + 400;
 
-  // Enable promiscuous mgmt capture when Wi-Fi is not actively connected to an AP
   if (WiFi.status() != WL_CONNECTED) {
     wifi_promiscuous_filter_t flt{};
     flt.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
@@ -230,6 +236,95 @@ void DetectorMgr::stopHardwareScan() {
   DLOG.println("[DETECT] BLE + WiFi detector stopped (BLE/WiFi restored)");
 }
 
+void DetectorMgr::loadIgnores() {
+  if (!sd_ || !sd_->mounted()) return;
+  FILE* f = fopen("/sd/dualmesh/detector/my_devices.txt", "r");
+  if (!f) return;
+  static char buf[4096];
+  const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  buf[n] = 0;
+  ignores_.parse(buf);
+  DLOG.printf("[DETECT] Loaded %d ignored device(s)\n", ignores_.count());
+}
+
+void DetectorMgr::saveIgnores() {
+  if (!sd_ || !sd_->mounted()) return;
+  ensureDetDir();
+  static char buf[4096];
+  const size_t n = ignores_.serialize(buf, sizeof(buf));
+  FILE* f = fopen("/sd/dualmesh/detector/my_devices.txt", "w");
+  if (!f) return;
+  if (n > 0) fwrite(buf, 1, n, f);
+  fclose(f);
+}
+
+uint32_t DetectorMgr::takeNewAlertId() {
+  const uint32_t id = new_alert_id_;
+  new_alert_id_ = 0;
+  return id;
+}
+
+void DetectorMgr::dismissAlert(uint32_t id_hash) {
+  store_.dismissAlert(id_hash, millis());
+  if (new_alert_id_ == id_hash) new_alert_id_ = 0;
+}
+
+bool DetectorMgr::ignoreDevice(uint32_t id_hash) {
+  const DetRecord* r = store_.findById(id_hash);
+  if (!r) return false;
+  const bool ok = ignores_.add(r->id_hash, r->mac, r->label, r->type_str, r->rotating_mac);
+  store_.markIgnored(id_hash, true);
+  if (new_alert_id_ == id_hash) new_alert_id_ = 0;
+  if (ok) saveIgnores();
+  return ok;
+}
+
+bool DetectorMgr::removeIgnored(int idx) {
+  if (idx < 0 || idx >= ignores_.count()) return false;
+  const uint32_t id = ignores_.at(idx).id_hash;
+  if (!ignores_.remove(idx)) return false;
+  store_.markIgnored(id, false);
+  saveIgnores();
+  return true;
+}
+
+void DetectorMgr::startLearn(uint32_t duration_ms) {
+  learn_.start(millis(), duration_ms, currentGps());
+  updateRunningState();
+}
+
+void DetectorMgr::finishLearnScan() {
+  learn_.finishScan();
+  updateRunningState();
+}
+
+void DetectorMgr::cancelLearn() {
+  learn_.cancel();
+  updateRunningState();
+}
+
+int DetectorMgr::commitLearnSelected() {
+  const int saved = learn_.commitSelected(ignores_);
+  if (saved > 0) {
+    for (int i = 0; i < ignores_.count(); ++i) {
+      store_.markIgnored(ignores_.at(i).id_hash, true);
+    }
+    saveIgnores();
+  }
+  updateRunningState();
+  return saved;
+}
+
+void DetectorMgr::handleNewFollow(const DetRecord& r) {
+  new_alert_id_ = r.id_hash;
+  if (follower_cfg_.sound) {
+    speaker::tripleBeep();
+  }
+  DLOG.printf("[FOLLOWER] Possible follower: %s #%04X (%d places, %.0fm)\n",
+              r.label, unsigned(r.id_hash & 0xFFFFu), r.place_count, r.max_travel_m);
+}
+
 DetGpsSample DetectorMgr::currentGps() const {
   DetGpsSample g{};
   if (!gps_) return g;
@@ -240,6 +335,7 @@ DetGpsSample DetectorMgr::currentGps() const {
     g.lon_e7 = f.lon_e7;
     g.speed_kmh = f.speed_kmh_x10 / 10.0f;
     g.course_deg = f.course_x10 / 10.0f;
+    g.wall_ts = wallclock::now();
   }
   return g;
 }
@@ -247,16 +343,20 @@ DetGpsSample DetectorMgr::currentGps() const {
 void DetectorMgr::onBleRaw(const BleAdvInput& in) {
   const MatchResult m = matchBle(in);
   if (!m.matched) return;
+  if (learn_.state() == LearnSession::Scanning) {
+    learn_.observe(m, in.mac, in.rssi, ignores_);
+  }
+  const uint32_t now = millis();
   const DetGpsSample g = currentGps();
+  const bool moving = mover_.update(g, now);
   bool newly_follow = false;
-  DetRecord* rec = store_.ingest(m, in.mac, in.rssi, millis(), g, &newly_follow);
+  DetRecord* rec = store_.ingest(m, in.mac, in.rssi, now, g, &newly_follow,
+                                 &follower_cfg_, moving, &ignores_);
   if (!rec) return;
   if (tracking_ && rec->id_hash == track_id_) {
-    track_est_.addSample(in.rssi, millis(), g);
+    track_est_.addSample(in.rssi, now, g);
   }
-  if (newly_follow && beep_on_) {
-    speaker::beep(1400, 120);
-  }
+  if (newly_follow) handleNewFollow(*rec);
   if (rec->hit_count == 1 || newly_follow) {
     logHitCsv(*rec, g);
   }
@@ -265,13 +365,20 @@ void DetectorMgr::onBleRaw(const BleAdvInput& in) {
 void DetectorMgr::onWifiRaw(const WifiFrameInput& in) {
   const MatchResult m = matchWifi(in);
   if (!m.matched) return;
+  if (learn_.state() == LearnSession::Scanning) {
+    learn_.observe(m, in.mac, in.rssi, ignores_);
+  }
+  const uint32_t now = millis();
   const DetGpsSample g = currentGps();
+  const bool moving = mover_.update(g, now);
   bool newly_follow = false;
-  DetRecord* rec = store_.ingest(m, in.mac, in.rssi, millis(), g, &newly_follow);
+  DetRecord* rec = store_.ingest(m, in.mac, in.rssi, now, g, &newly_follow,
+                                 &follower_cfg_, moving, &ignores_);
   if (!rec) return;
   if (tracking_ && rec->id_hash == track_id_) {
-    track_est_.addSample(in.rssi, millis(), g);
+    track_est_.addSample(in.rssi, now, g);
   }
+  if (newly_follow) handleNewFollow(*rec);
   if (rec->hit_count == 1 || newly_follow) {
     logHitCsv(*rec, g);
   }
@@ -344,8 +451,19 @@ bool DetectorMgr::markSpot() {
 }
 
 void DetectorMgr::tick() {
-  if (!running_) return;
   const uint32_t now = millis();
+  if (now >= next_move_ms_) {
+    next_move_ms_ = now + 1000u;
+    const DetGpsSample g = currentGps();
+    const bool mv = mover_.update(g, now);
+    if (learn_.state() == LearnSession::Scanning) {
+      learn_.tick(now, g, mv);
+      if (learn_.state() != LearnSession::Scanning) updateRunningState();
+    }
+  }
+  if (!running_) return;
+
+  const bool fast = fg_open_ || tracking_ || (learn_.state() == LearnSession::Scanning);
 
   // 1. Drain promiscuous Wi-Fi management frames
   while (g_prom_tail != g_prom_head) {
@@ -361,24 +479,24 @@ void DetectorMgr::tick() {
     g_prom_tail = (g_prom_tail + 1) % kPromCap;
   }
 
-  // 2. Periodic async BLE scan
+  // 2. Periodic async BLE scan (short duty-cycled interval when in background)
   if (ble_busy_) {
     if (g_ble_scan_done) {
       g_ble_scan_done = false;
       ble_busy_ = false;
       if (g_ble_scan) g_ble_scan->clearResults();
-      next_ble_ms_ = now + (tracking_ ? 400 : 1200);
+      next_ble_ms_ = now + (tracking_ ? 400u : (fast ? 1200u : 10000u));
     }
   } else if (g_ble_scan && now >= next_ble_ms_) {
     g_ble_scan_done = false;
     if (g_ble_scan->start(1, onBleScanDone, false)) {
       ble_busy_ = true;
     } else {
-      next_ble_ms_ = now + 1500;
+      next_ble_ms_ = now + 2000u;
     }
   }
 
-  // 3. Periodic async Wi-Fi active/passive scan (for SSIDs & BSSIDs)
+  // 3. Periodic async Wi-Fi active/passive scan (duty-cycled in background)
   if (wifi_busy_) {
     const int n = WiFi.scanComplete();
     if (n != WIFI_SCAN_RUNNING) {
@@ -396,13 +514,13 @@ void DetectorMgr::tick() {
         }
       }
       WiFi.scanDelete();
-      next_wifi_ms_ = now + (tracking_ ? 3000 : 5000);
+      next_wifi_ms_ = now + (tracking_ ? 3000u : (fast ? 5000u : 20000u));
     }
   } else if (now >= next_wifi_ms_) {
     if (WiFi.scanNetworks(true, true, true, 90) == WIFI_SCAN_RUNNING) {
       wifi_busy_ = true;
     } else {
-      next_wifi_ms_ = now + 3000;
+      next_wifi_ms_ = now + 5000u;
     }
   }
 
@@ -411,7 +529,7 @@ void DetectorMgr::tick() {
     const TrackEstimate te = trackEstimate();
     if (te.has_signal && now >= next_beep_ms_) {
       const uint32_t period = TrackEstimator::beepIntervalMs(te.ema_rssi);
-      const uint16_t pitch = uint16_t(700 + (te.ema_rssi + 95) * 14);  // higher pitch when closer
+      const uint16_t pitch = uint16_t(700 + (te.ema_rssi + 95) * 14);
       speaker::beep(pitch < 600 ? 600 : (pitch > 1900 ? 1900 : pitch), 35);
       next_beep_ms_ = now + period;
     }

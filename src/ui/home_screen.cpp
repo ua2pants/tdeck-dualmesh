@@ -223,6 +223,7 @@ void HomeScreen::build(lv_obj_t* parent) {
 
     // Original icon container (44x38 centered horizontally)
     lv_obj_t* icon = lv_obj_create(t);
+    tile_icon_[i] = icon;
     clearStyle(icon);
     lv_obj_set_pos(icon, (kTileW - 44) / 2, 16);
     lv_obj_set_size(icon, 44, 38);
@@ -258,7 +259,52 @@ void HomeScreen::build(lv_obj_t* parent) {
       lv_obj_set_style_pad_ver(msg_badge_, 1, 0);
       lv_obj_add_flag(msg_badge_, LV_OBJ_FLAG_HIDDEN);
     }
+    if (i == HomeTileMore) {
+      more_badge_ = lv_label_create(t);
+      lv_label_set_text(more_badge_, "!");
+      lv_obj_align(more_badge_, LV_ALIGN_TOP_RIGHT, -5, 4);
+      lv_obj_set_size(more_badge_, 17, 17);
+      lv_obj_set_style_text_align(more_badge_, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_set_style_text_font(more_badge_, &dm_font_12, 0);
+      lv_obj_set_style_text_color(more_badge_, hex(0x000000), 0);
+      lv_obj_set_style_bg_color(more_badge_, hex(0xEF4444), 0);
+      lv_obj_set_style_bg_opa(more_badge_, LV_OPA_COVER, 0);
+      lv_obj_set_style_radius(more_badge_, LV_RADIUS_CIRCLE, 0);
+      lv_obj_set_style_pad_top(more_badge_, 1, 0);
+      lv_obj_add_flag(more_badge_, LV_OBJ_FLAG_HIDDEN);
+    }
   }
+
+  // Non-blocking follower alert banner (hidden unless a follower alert is pending)
+  follow_bar_ = lv_obj_create(root_);
+  clearStyle(follow_bar_);
+  lv_obj_set_pos(follow_bar_, 7, 176);
+  lv_obj_set_size(follow_bar_, 306, 31);
+  lv_obj_set_style_radius(follow_bar_, 7, 0);
+  lv_obj_set_style_bg_color(follow_bar_, hex(0x2B2110), 0);
+  lv_obj_set_style_bg_opa(follow_bar_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(follow_bar_, 1, 0);
+  lv_obj_set_style_border_color(follow_bar_, hex(0xFBBF24), 0);
+  lv_obj_t* fdot = makeCircle(follow_bar_, 7, 7, 17, 0xEF4444);
+  lv_obj_t* fbang = lv_label_create(fdot);
+  lv_label_set_text(fbang, "!");
+  lv_obj_set_style_text_font(fbang, &dm_font_12, 0);
+  lv_obj_set_style_text_color(fbang, hex(0x000000), 0);
+  lv_obj_center(fbang);
+  follow_lbl_ = lv_label_create(follow_bar_);
+  lv_obj_set_pos(follow_lbl_, 29, 7);
+  lv_obj_set_width(follow_lbl_, 214);
+  lv_label_set_long_mode(follow_lbl_, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_font(follow_lbl_, &dm_font_14, 0);
+  lv_obj_set_style_text_color(follow_lbl_, hex(0x38BDF8), 0);
+  lv_obj_t* fopen_lbl = lv_label_create(follow_bar_);
+  lv_label_set_text(fopen_lbl, "Open >");
+  lv_obj_set_pos(fopen_lbl, 244, 8);
+  lv_obj_set_width(fopen_lbl, 54);
+  lv_obj_set_style_text_align(fopen_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_set_style_text_font(fopen_lbl, &dm_font_12, 0);
+  lv_obj_set_style_text_color(fopen_lbl, hex(0xF8FAFC), 0);
+  lv_obj_add_flag(follow_bar_, LV_OBJ_FLAG_HIDDEN);
 
   // --- Bottom dual-network status strip (y=214..239) ---
   bot_ = lv_obj_create(root_);
@@ -302,12 +348,14 @@ void HomeScreen::build(lv_obj_t* parent) {
   const int wb = lv_txt_get_width("5s = SOS", 8, &dm_font_12, 0, LV_TEXT_FLAG_NONE);
   const int hx = (kW - (wa + 4 + 7 + 4 + wb)) / 2;
   lv_obj_t* hint = lv_label_create(bot_);
+  sos_hint_[0] = hint;
   lv_label_set_text(hint, "Hold");
   lv_obj_set_style_text_font(hint, &dm_font_12, 0);
   lv_obj_set_style_text_color(hint, hex(0x94A3B8), 0);
   lv_obj_set_pos(hint, hx, 19);
-  makeCircle(bot_, hx + wa + 4, 23, 7, 0x94A3B8);
+  sos_hint_[1] = makeCircle(bot_, hx + wa + 4, 23, 7, 0x94A3B8);
   lv_obj_t* hint2 = lv_label_create(bot_);
+  sos_hint_[2] = hint2;
   lv_label_set_text(hint2, "5s = SOS");
   lv_obj_set_style_text_font(hint2, &dm_font_12, 0);
   lv_obj_set_style_text_color(hint2, hex(0x94A3B8), 0);
@@ -409,16 +457,50 @@ void HomeScreen::update(const HomeState& s) {
 
   updateNet(mt_dot_, mt_lbl_, mt_badge_, "Meshtastic", s.mt_active, 0x22C55E, 0x86EFAC, s.mt_unread);
   updateNet(mc_dot_, mc_lbl_, mc_badge_, "MeshCore", s.mc_active, 0x38BDF8, 0x7DD3FC, s.mc_unread);
+
+  // Non-blocking follower alert banner layout
+  follow_on_ = s.follower_alert;
+  const int th = s.follower_alert ? 72 : kTileH;
+  const int row_step = s.follower_alert ? 75 : (kTileH + 4);
+  for (int i = 0; i < HomeTileCount; ++i) {
+    const int col = i % 3;
+    const int row = i / 3;
+    const int off = (i == sel || (i == HomeTileSos && s.sos_active)) ? 2 : 0;
+    lv_obj_set_pos(tile_[i], 7 + col * (kTileW + 6), 26 + row * row_step);
+    lv_obj_set_size(tile_[i], kTileW, th);
+    lv_obj_set_y(tile_key_[i], 3 - (s.follower_alert ? off : 0));
+    lv_obj_set_y(tile_icon_[i], (s.follower_alert ? 8 : 16) - (s.follower_alert ? off : 0));
+    lv_obj_set_y(tile_lbl_[i], (s.follower_alert ? 49 : 61) - (s.follower_alert ? off : 0));
+  }
+  if (s.follower_alert) {
+    char fb[48];
+    snprintf(fb, sizeof(fb), "Possible follower - %s", s.follower_label[0] ? s.follower_label : "Tracker");
+    setLbl(follow_lbl_, fb);
+    lv_obj_clear_flag(follow_bar_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(more_badge_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(bot_, 0, 211);
+    lv_obj_set_size(bot_, kW, 29);
+    for (int k = 0; k < 3; ++k) if (sos_hint_[k]) lv_obj_add_flag(sos_hint_[k], LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(follow_bar_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(more_badge_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(bot_, 0, 204);
+    lv_obj_set_size(bot_, kW, 36);
+    for (int k = 0; k < 3; ++k) if (sos_hint_[k]) lv_obj_clear_flag(sos_hint_[k], LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 int HomeScreen::hitTest(int x, int y) const {
   if (y < kTopH) return -2;
+  if (follow_on_ && y >= 175 && y < 209) return -3;
+  const int th = follow_on_ ? 72 : kTileH;
+  const int row_step = follow_on_ ? 75 : (kTileH + 4);
   for (int i = 0; i < HomeTileCount; ++i) {
     const int col = i % 3;
     const int row = i / 3;
     const int tx = 7 + col * (kTileW + 6);
-    const int ty = 26 + row * (kTileH + 4);
-    if (x >= tx && x < tx + kTileW && y >= ty && y < ty + kTileH) return i;
+    const int ty = 26 + row * row_step;
+    if (x >= tx && x < tx + kTileW && y >= ty && y < ty + th) return i;
   }
   return -1;
 }

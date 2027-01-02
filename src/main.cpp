@@ -2160,6 +2160,14 @@ static const char* onMenuAction(const char* key) {
     g_ui.openThemePicker();
     return nullptr;
   }
+  if (strcmp(key, ">follower") == 0) {
+    g_ui.openFollowerSettings();
+    return nullptr;
+  }
+  if (strcmp(key, ">my_devices") == 0) {
+    g_ui.openMyDevices(true);
+    return nullptr;
+  }
   if (strcmp(key, ">about") == 0) {
     char mc[32] = "", mt[16] = "";
     if (g_mc_started) {
@@ -2852,12 +2860,162 @@ static void startNets() {
     }
     if (g_ble_was_mt) g_mt_ble.setPaused(false);
   };
+  auto loadFollowerCfg = []() -> dm::FollowerConfig {
+    dm::FollowerConfig fc;
+    fc.enabled = g_store.getInt("follower_enabled", 1) != 0;
+    fc.applySensitivity(uint8_t(g_store.getInt("follower_sens", dm::FollowerSensMed)));
+    fc.min_places = uint8_t(g_store.getInt("follower_min_places", fc.min_places));
+    fc.min_dist_m = uint16_t(g_store.getInt("follower_min_dist_m", fc.min_dist_m));
+    fc.min_time_min = uint16_t(g_store.getInt("follower_min_time_min", fc.min_time_min));
+    fc.window_min = uint16_t(g_store.getInt("follower_window_min", 60));
+    fc.auto_send = g_store.getInt("follower_auto_send", 0) != 0;
+    fc.sound = g_store.getInt("follower_sound", 1) != 0;
+    const char* st = g_store.get("follower_send_to"); if (!st) st = "public";
+    if (!strcasecmp(st, "team")) fc.send_to = dm::FollowerSendTeam;
+    else if (!strcasecmp(st, "contacts")) fc.send_to = dm::FollowerSendContacts;
+    else fc.send_to = dm::FollowerSendPublic;
+    return fc;
+  };
   g_det_mgr.begin(&g_gps, &g_store, pauseNetForDet, resumeNetForDet);
   g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
+  g_det_mgr.setFollowerConfig(loadFollowerCfg());
 
   dm::AppUi::V2Callbacks v2{};
   v2.rf_scan = &g_rf_scan;
   v2.det_mgr = &g_det_mgr;
+  v2.save_follower_cfg = [](const dm::FollowerConfig& fc) {
+    g_store.setInt("follower_enabled", fc.enabled ? 1 : 0);
+    g_store.setInt("follower_sens", fc.sensitivity);
+    g_store.setInt("follower_min_places", fc.min_places);
+    g_store.setInt("follower_min_dist_m", fc.min_dist_m);
+    g_store.setInt("follower_min_time_min", fc.min_time_min);
+    g_store.setInt("follower_window_min", fc.window_min);
+    g_store.setInt("follower_auto_send", fc.auto_send ? 1 : 0);
+    g_store.setInt("follower_sound", fc.sound ? 1 : 0);
+    const char* st = (fc.send_to == dm::FollowerSendTeam) ? "team"
+                   : (fc.send_to == dm::FollowerSendContacts ? "contacts" : "public");
+    g_store.set("follower_send_to", st);
+    g_store.save();
+  };
+  v2.dest_labels = [](uint8_t send_to, char* mt_out, size_t mtn, char* mc_out, size_t mcn) {
+    if (send_to == dm::FollowerSendPublic) {
+      snprintf(mt_out, mtn, "Meshtastic: Public");
+      snprintf(mc_out, mcn, "MeshCore: Public");
+      return;
+    }
+    if (send_to == dm::FollowerSendTeam) {
+      int mti = -1;
+      for (int i = 1; i < g_chan_scan.mtChannelCount(); ++i) {
+        if (!strcasecmp(g_chan_scan.mtChannel(i).name, "Team")) { mti = i; break; }
+        if (mti < 0) mti = i;
+      }
+      int mci = -1;
+      ChannelDetails cd{};
+      for (int i = 1; i < g_mc_node.channelCount(); ++i) {
+        if (!g_mc_node.channelAt(i, cd) || !cd.name[0]) continue;
+        if (!strcasecmp(cd.name, "Team")) { mci = i; break; }
+        if (mci < 0) mci = i;
+      }
+      if (mti >= 0) snprintf(mt_out, mtn, "MT: %s", g_chan_scan.mtChannel(mti).name);
+      else snprintf(mt_out, mtn, "MT: No private ch");
+      if (mci >= 0 && g_mc_node.channelAt(mci, cd)) snprintf(mc_out, mcn, "MC: %s", cd.name);
+      else snprintf(mc_out, mcn, "MC: No private ch");
+      return;
+    }
+    // Contacts
+    if (g_mt_node.count() > 0) snprintf(mt_out, mtn, "MT: %s", g_mt_node.at(0).long_name);
+    else snprintf(mt_out, mtn, "MT: No contact");
+    ContactInfo ci{};
+    bool found_mc = false;
+    for (int i = 0; i < g_mc_node.getTotalContactSlots(); ++i) {
+      if (g_mc_node.getContactByIdx(uint32_t(i), ci) && ci.name[0]) { found_mc = true; break; }
+    }
+    if (found_mc) snprintf(mc_out, mcn, "MC: %s", ci.name);
+    else snprintf(mc_out, mcn, "MC: No contact");
+  };
+  v2.send_follower_alert = [](uint8_t send_to, const char* text, dm::AppUi::V2Callbacks::FollowerSendResult& out) {
+    out = dm::AppUi::V2Callbacks::FollowerSendResult{};
+    int32_t la = 0, lo = 0, alt = 0;
+    uint32_t age = 0;
+    const bool have_gps = g_gps.lastPosition(la, lo, alt, age) && age < 15;
+
+    // --- MeshCore ---
+    if (!g_mc_started || !g_mc_radio.txEnabled()) {
+      snprintf(out.mc_status, sizeof(out.mc_status), "TX off");
+    } else if (send_to == dm::FollowerSendPublic) {
+      out.mc_ok = g_mc_node.sendPublic(text, true);
+      if (out.mc_ok && have_gps) g_mc_node.sendAdvert();
+      snprintf(out.mc_status, sizeof(out.mc_status), "%s", out.mc_ok ? "Sent to Public" : "Send failed");
+    } else if (send_to == dm::FollowerSendTeam) {
+      int mci = -1;
+      ChannelDetails cd{};
+      for (int i = 1; i < g_mc_node.channelCount(); ++i) {
+        if (!g_mc_node.channelAt(i, cd) || !cd.name[0]) continue;
+        if (!strcasecmp(cd.name, "Team")) { mci = i; break; }
+        if (mci < 0) mci = i;
+      }
+      if (mci >= 0 && g_mc_node.channelAt(mci, cd)) {
+        out.mc_ok = g_mc_node.sendChannel(mci, text);
+        snprintf(out.mc_status, sizeof(out.mc_status), out.mc_ok ? "Sent to %s" : "Send failed", cd.name);
+      } else {
+        snprintf(out.mc_status, sizeof(out.mc_status), "No private ch");
+      }
+    } else {
+      ContactInfo ci{};
+      ContactInfo* c = nullptr;
+      for (int i = 0; i < g_mc_node.getTotalContactSlots(); ++i) {
+        if (g_mc_node.getContactByIdx(uint32_t(i), ci) && ci.name[0]) {
+          c = g_mc_node.lookupContactByPubKey(ci.id.pub_key, PUB_KEY_SIZE);
+          if (c) break;
+        }
+      }
+      if (c) {
+        out.mc_ok = g_mc_node.sendDirect(*c, text);
+        snprintf(out.mc_status, sizeof(out.mc_status), out.mc_ok ? "Sent to %s" : "Send failed", c->name);
+      } else {
+        snprintf(out.mc_status, sizeof(out.mc_status), "No contact");
+      }
+    }
+
+    // --- Meshtastic ---
+    if (!g_mt_on) {
+      snprintf(out.mt_status, sizeof(out.mt_status), "TX off");
+    } else if (send_to == dm::FollowerSendPublic) {
+      if (g_chan_scan.mtChannelCount() > 0) {
+        out.mt_ok = g_mt_node.sendText(0, text);
+        if (out.mt_ok && have_gps) {
+          uint8_t buf[255];
+          const size_t n = dm::mt_tx::buildPosition(g_chan_scan.mtChannel(0), la, lo, alt,
+                                                    dm::wallclock::now(), 32, 3, buf, sizeof(buf));
+          if (n) mtSend(buf, n);
+        }
+        snprintf(out.mt_status, sizeof(out.mt_status), "%s", out.mt_ok ? "Sent to Public" : "Send failed");
+      } else {
+        snprintf(out.mt_status, sizeof(out.mt_status), "No channel");
+      }
+    } else if (send_to == dm::FollowerSendTeam) {
+      int mti = -1;
+      for (int i = 1; i < g_chan_scan.mtChannelCount(); ++i) {
+        if (!strcasecmp(g_chan_scan.mtChannel(i).name, "Team")) { mti = i; break; }
+        if (mti < 0) mti = i;
+      }
+      if (mti >= 0) {
+        out.mt_ok = g_mt_node.sendText(mti, text);
+        snprintf(out.mt_status, sizeof(out.mt_status), out.mt_ok ? "Sent to %s" : "Send failed",
+                 g_chan_scan.mtChannel(mti).name);
+      } else {
+        snprintf(out.mt_status, sizeof(out.mt_status), "No private ch");
+      }
+    } else {
+      if (g_mt_node.count() > 0) {
+        const auto& n = g_mt_node.at(0);
+        out.mt_ok = (g_mt_node.sendDm(n.num, text) > 0);
+        snprintf(out.mt_status, sizeof(out.mt_status), out.mt_ok ? "Sent to %s" : "Send failed", n.long_name);
+      } else {
+        snprintf(out.mt_status, sizeof(out.mt_status), "No contact");
+      }
+    }
+  };
   v2.share_location = []() -> bool {
     int32_t la = 0, lo = 0, alt = 0;
     uint32_t age = 0;

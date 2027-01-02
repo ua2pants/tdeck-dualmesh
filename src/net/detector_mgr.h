@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// DualMesh – BLE + Wi-Fi passive detector manager, Track follower, SD CSV logger,
-// and coexistence coordinator (pauses phone BLE bridge & Wi-Fi downloads during scan).
+// DualMesh / T.A.S.K. Deck – BLE + Wi-Fi passive detector manager, Follower alert
+// coordinator, My Devices ignore list (SD persisted), Learn session, and Track follower.
 #pragma once
 #include <cstdint>
 #include "detector_logic.h"
@@ -19,7 +19,29 @@ class DetectorMgr {
   void setBackgroundEnabled(bool on);
   bool backgroundEnabled() const { return bg_enabled_; }
 
-  // Foreground screen open/close (Detector or Track screen)
+  // Follower alert config & state
+  void setFollowerConfig(const FollowerConfig& cfg);
+  const FollowerConfig& followerConfig() const { return follower_cfg_; }
+  bool isMoving() const { return mover_.isMoving(); }
+  bool hasGpsFix() const { return currentGps().valid; }
+
+  // Returns newly triggered alert id_hash once (and clears the wake flag).
+  uint32_t takeNewAlertId();
+  const DetRecord* pendingAlert() const { return store_.firstPendingAlert(); }
+  void dismissAlert(uint32_t id_hash);
+  bool ignoreDevice(uint32_t id_hash);
+  bool removeIgnored(int idx);
+  const IgnoreList& ignores() const { return ignores_; }
+
+  // Learn my devices (default 2 min while stationary)
+  void startLearn(uint32_t duration_ms = 120000u);
+  void finishLearnScan();
+  void cancelLearn();
+  int commitLearnSelected();
+  LearnSession& learn() { return learn_; }
+  const LearnSession& learn() const { return learn_; }
+
+  // Foreground screen open/close (Detector, Track, or Learn screen)
   void setForeground(bool open);
   bool scanning() const { return running_; }
 
@@ -50,6 +72,9 @@ class DetectorMgr {
   void startHardwareScan();
   void stopHardwareScan();
   void logHitCsv(const DetRecord& r, const DetGpsSample& g);
+  void loadIgnores();
+  void saveIgnores();
+  void handleNewFollow(const DetRecord& r);
 
   Gps* gps_ = nullptr;
   SdStore* sd_ = nullptr;
@@ -58,6 +83,11 @@ class DetectorMgr {
 
   DetectorStore store_;
   TrackEstimator track_est_;
+  FollowerConfig follower_cfg_;
+  IgnoreList ignores_;
+  MovingDetector mover_;
+  LearnSession learn_;
+  uint32_t new_alert_id_ = 0;
 
   bool fg_open_ = false;
   bool bg_enabled_ = false;
@@ -68,6 +98,7 @@ class DetectorMgr {
   bool wifi_busy_ = false;
   uint32_t next_ble_ms_ = 0;
   uint32_t next_wifi_ms_ = 0;
+  uint32_t next_move_ms_ = 0;
 
   bool tracking_ = false;
   uint32_t track_id_ = 0;

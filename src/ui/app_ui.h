@@ -38,6 +38,7 @@
 #include "ui/tile_dl_ui.h"
 #include "ui/tile_grid.h"
 #include "ui/v2_screens.h"
+#include "ui/follower_screens.h"
 #include "ui/theme.h"
 
 namespace dm {
@@ -110,11 +111,23 @@ class AppUi {
     DetectorMgr* det_mgr = nullptr;
     UsMapDl* us_map_dl = nullptr;
     Panel* dl_maps_panel = nullptr;
+    struct FollowerSendResult {
+      bool mt_ok = false;
+      bool mc_ok = false;
+      char mt_status[28] = "";
+      char mc_status[28] = "";
+    };
+    void (*send_follower_alert)(uint8_t send_to, const char* text, FollowerSendResult& out) = nullptr;
+    void (*save_follower_cfg)(const FollowerConfig& cfg) = nullptr;
+    void (*dest_labels)(uint8_t send_to, char* mt_out, size_t mtn, char* mc_out, size_t mcn) = nullptr;
   };
   void setV2Callbacks(const V2Callbacks& cb) { v2_ = cb; }
   void setTileDlUi(TileDlUi* t) { tile_dl_ = t; }
   // Theme (Settings > Screen > Theme). Persisted by main.cpp through the callback.
   void openThemePicker();
+  void openFollowerAlert(uint32_t id_hash);
+  void openFollowerSettings();
+  void openMyDevices(bool from_settings = false);
   void setThemeChangedFn(void (*f)(const char* key)) { theme_changed_ = f; }
   void applyTheme(theme::Id id);
   void recolorForTheme(theme::Id from);
@@ -192,7 +205,7 @@ class AppUi {
 
  private:
   // The tabs are ScrChannels..ScrSettings in that order (Channel | Contact | Map | Settings).
-  enum Screen : uint8_t { ScrHome, ScrMore, ScrGpsCompass, ScrRadios, ScrDeviceStatus, ScrRfScan, ScrDetector, ScrDetectorDetail, ScrTrack, ScrTracksGrid, ScrMapDlMenu, ScrUsStates, ScrUsStatePacks, ScrInbox, ScrTileDl, ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
+  enum Screen : uint8_t { ScrHome, ScrMore, ScrGpsCompass, ScrRadios, ScrDeviceStatus, ScrRfScan, ScrDetector, ScrDetectorDetail, ScrTrack, ScrTracksGrid, ScrMapDlMenu, ScrUsStates, ScrUsStatePacks, ScrFollowerAlert, ScrFollowerDetail, ScrFollowerConfirm, ScrFollowerSent, ScrMyDevices, ScrFollowerSettings, ScrInbox, ScrTileDl, ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
   // Kortet (fase 7).
   MapView* map_ = nullptr;
   MapMarkersFn markers_ = nullptr;
@@ -239,7 +252,25 @@ class AppUi {
   int det_detail_btn_ = 0;
   int track_btn_sel_ = 1;
   uint32_t det_seen_ver_ = 0;
-  uint32_t v2_last_redraw_ms_ = 0;    // On-device Wi-Fi PNG tile downloader
+  uint32_t v2_last_redraw_ms_ = 0;
+  // Follower alert UI & periodic location-resend state
+  uint32_t fol_alert_id_ = 0;
+  int fol_alert_sel_ = 2;     // default Details
+  int fol_detail_sel_ = 2;    // default Track
+  uint8_t fol_confirm_to_ = FollowerSendPublic;
+  int fol_confirm_sel_ = 3;   // default Cancel
+  int fol_sent_sel_ = 0;      // default Resend card
+  V2Callbacks::FollowerSendResult fol_last_res_{};
+  bool fol_resend_on_ = false;
+  uint8_t fol_resend_to_ = FollowerSendPublic;
+  uint32_t fol_resend_id_ = 0;
+  uint32_t fol_resend_next_ms_ = 0;
+  uint32_t fol_resend_end_ms_ = 0;
+  int mydev_page_ = 0;
+  int mydev_sel_ = 2;         // default Learn
+  Screen mydev_ret_ = ScrDetector;
+  int fol_set_page_ = 0;
+  int fol_set_sel_ = 0;    // On-device Wi-Fi PNG tile downloader
   HomeInfoFn home_info_fn_ = nullptr;
   void (*power_fn_)(bool screen_on) = nullptr;
   uint32_t caches_seen_ = 0;
@@ -437,6 +468,15 @@ class AppUi {
   void buildDetectorUi(DetectorUiState& out) const;
   void buildDetectorDetail(DetectorDetailState& out) const;
   void buildTrackUi(TrackUiState& out) const;
+  void fillFollowerBar(FollowerTopBar& out) const;
+  void buildFollowerAlertUi(FollowerAlertState& out) const;
+  void buildFollowerDetailUi(FollowerDetailState& out) const;
+  void buildFollowerConfirmUi(FollowerConfirmState& out) const;
+  void buildFollowerSentUi(FollowerSentState& out) const;
+  void buildMyDevicesUi(MyDevicesState& out) const;
+  void buildFollowerSettingsUi(FollowerSettingsState& out) const;
+  void formatFollowerMsg(uint32_t id_hash, char* out, size_t cap) const;
+  void sendFollowerNow(uint8_t send_to, bool open_sent_screen);
   void handleV2Key(char c);
   void handleV2Trackball(int sx, int sy, bool click);
   void handleV2Tap(int hit);

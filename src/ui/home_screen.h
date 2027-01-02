@@ -18,6 +18,8 @@ struct HomeState {
   uint32_t mt_unread = 0;
   uint32_t mc_unread = 0;
   bool sos_active = false;
+  bool follower_alert = false;
+  char follower_label[24] = "";
   int selected = 0;        // 0..5
 };
 
@@ -38,7 +40,7 @@ class HomeScreen {
   void update(const HomeState& s);
   lv_obj_t* root() const { return root_; }
   // Hit-test screen coordinates (320x240):
-  //   0..5 = tile index, -2 = top status bar (opens Status), -1 = none.
+  //   0..5 = tile index, -2 = top status bar (opens Status), -3 = follower banner, -1 = none.
   int hitTest(int x, int y) const;
 
  private:
@@ -61,8 +63,14 @@ class HomeScreen {
   // 3x2 tiles
   lv_obj_t* tile_[HomeTileCount] = {};
   lv_obj_t* tile_key_[HomeTileCount] = {};
+  lv_obj_t* tile_icon_[HomeTileCount] = {};
   lv_obj_t* tile_lbl_[HomeTileCount] = {};
   lv_obj_t* msg_badge_ = nullptr;
+  lv_obj_t* more_badge_ = nullptr;
+  lv_obj_t* follow_bar_ = nullptr;
+  lv_obj_t* follow_lbl_ = nullptr;
+  lv_obj_t* sos_hint_[3] = {};
+  bool follow_on_ = false;
   // Bottom status strip
   lv_obj_t* bot_ = nullptr;
   lv_obj_t* mt_dot_ = nullptr;

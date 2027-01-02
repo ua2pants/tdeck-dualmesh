@@ -76,6 +76,28 @@ void AppUi::openThemePicker() {
   openPicker(PickTheme);
 }
 
+void AppUi::openFollowerAlert(uint32_t id_hash) {
+  if (panel_) openPanel(nullptr);
+  fol_alert_id_ = id_hash;
+  fol_alert_sel_ = 2;  // Details focused by default so accidental press never sends
+  switchTo(ScrFollowerAlert);
+}
+
+void AppUi::openFollowerSettings() {
+  if (panel_) openPanel(nullptr);
+  fol_set_page_ = 0;
+  fol_set_sel_ = 3;  // Medium
+  switchTo(ScrFollowerSettings);
+}
+
+void AppUi::openMyDevices(bool from_settings) {
+  if (panel_) openPanel(nullptr);
+  mydev_ret_ = from_settings ? ScrSettings : ScrDetector;
+  mydev_page_ = 0;
+  mydev_sel_ = 2;  // Learn my devices
+  switchTo(ScrMyDevices);
+}
+
 void AppUi::applyTheme(theme::Id id) {
   const theme::Id from = theme::current();
   theme::set(id);
@@ -301,10 +323,43 @@ void AppUi::tick() {
     if (seq != rf_seen_seq_) { rf_seen_seq_ = seq; dirty_ = true; }
   }
   if ((scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack ||
-       scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus || scr_ == ScrRadios) &&
+       scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus || scr_ == ScrRadios ||
+       scr_ == ScrFollowerAlert || scr_ == ScrFollowerDetail || scr_ == ScrFollowerSent ||
+       scr_ == ScrMyDevices || scr_ == ScrFollowerSettings) &&
       t - v2_last_redraw_ms_ >= 400) {
     v2_last_redraw_ms_ = t;
     dirty_ = true;
+  }
+  // Check for newly triggered follower alert (SOS always takes priority)
+  if (v2_.det_mgr) {
+    const bool sos_now = sos_active_ && sos_active_();
+    const uint32_t new_id = sos_now ? 0 : v2_.det_mgr->takeNewAlertId();
+    if (new_id != 0) {
+      if (screen_off_) screenWake("follower");
+      const FollowerConfig& fc = v2_.det_mgr->followerConfig();
+      fol_alert_id_ = new_id;
+      if (fc.auto_send && fc.send_to != FollowerSendPublic) {
+        sendFollowerNow(fc.send_to, true);
+      } else {
+        openFollowerAlert(new_id);
+      }
+    }
+  }
+  // Periodic 5-min location resend (stops after 30 min, or if device ignored)
+  if (fol_resend_on_) {
+    const bool ign = v2_.det_mgr && v2_.det_mgr->ignores().isIgnored(fol_resend_id_, nullptr);
+    if (ign || (t >= fol_resend_end_ms_)) {
+      fol_resend_on_ = false;
+      dirty_ = true;
+    } else if (t >= fol_resend_next_ms_) {
+      fol_resend_next_ms_ = t + 5u * 60u * 1000u;
+      if (v2_.det_mgr && v2_.det_mgr->hasGpsFix() && v2_.send_follower_alert) {
+        char msg[160];
+        formatFollowerMsg(fol_resend_id_, msg, sizeof(msg));
+        v2_.send_follower_alert(fol_resend_to_, msg, fol_last_res_);
+      }
+      dirty_ = true;
+    }
   }
   if (kb_lit_ && t - last_activity_ms_ >= uint32_t(set_.kb_backlight_timeout_s) * 1000u) {
     kb_->setBacklight(0);
@@ -421,7 +476,7 @@ void AppUi::handleKey(char c) {
     handleHomeKey(c);
     return;
   }
-  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks) && !panelOn()) {
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks || scr_ == ScrFollowerAlert || scr_ == ScrFollowerDetail || scr_ == ScrFollowerConfirm || scr_ == ScrFollowerSent || scr_ == ScrMyDevices || scr_ == ScrFollowerSettings) && !panelOn()) {
     handleV2Key(c);
     return;
   }
@@ -1186,7 +1241,7 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     dirty_ = true;
     return;
   }
-  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks) && !panelOn()) {
+  if ((scr_ == ScrMore || scr_ == ScrGpsCompass || scr_ == ScrRadios || scr_ == ScrDeviceStatus || scr_ == ScrRfScan || scr_ == ScrDetector || scr_ == ScrDetectorDetail || scr_ == ScrTrack || scr_ == ScrUsStates || scr_ == ScrUsStatePacks || scr_ == ScrFollowerAlert || scr_ == ScrFollowerDetail || scr_ == ScrFollowerConfirm || scr_ == ScrFollowerSent || scr_ == ScrMyDevices || scr_ == ScrFollowerSettings) && !panelOn()) {
     int sx = 0, sy = 0;
     while (acc_x_ >= pps || acc_x_ <= -pps) {
       const int step = acc_x_ > 0 ? 1 : -1;
@@ -2864,6 +2919,7 @@ void AppUi::buildTracksGrid(TileGridState& out) const {
 void AppUi::buildDetectorUi(DetectorUiState& out) const {
   out = DetectorUiState{};
   out.scanning = v2_.det_mgr && v2_.det_mgr->scanning();
+  out.has_gps = !v2_.det_mgr || v2_.det_mgr->hasGpsFix();
   for (int i = 0; i < CatCount; ++i) out.cat_on[i] = det_cat_on_[i];
   out.chip_scroll_x = det_chip_scroll_;
   out.held_card = det_hold_card_;
@@ -2957,6 +3013,228 @@ void AppUi::buildTrackUi(TrackUiState& out) const {
   for (int i = 0; i < out.spark_n; ++i) out.spark[i] = te.sparkAt(i);
 }
 
+void AppUi::fillFollowerBar(FollowerTopBar& out) const {
+  HomeInfo hi;
+  if (home_info_fn_) home_info_fn_(hi);
+  snprintf(out.node_name, sizeof(out.node_name), "%s", hi.node_name[0] ? hi.node_name : "TASK-Deck");
+  wallclock::formatHm(wallclock::now(), out.time_str, sizeof(out.time_str));
+  out.batt_pct = batt_pct_;
+  out.gps_enabled = hi.gps_enabled;
+  out.gps_fix = hi.gps_fix;
+  out.gps_sats = hi.gps_sats;
+}
+
+void AppUi::formatFollowerMsg(uint32_t id_hash, char* out, size_t cap) const {
+  char sid[8] = "#0000";
+  fmtShortId(id_hash, sid, sizeof(sid));
+  const char* dev = "Tracker";
+  int places = 0;
+  float dist_m = 0.0f;
+  uint32_t mins = 0;
+  if (v2_.det_mgr) {
+    const DetRecord* r = v2_.det_mgr->store().findById(id_hash);
+    if (r) {
+      dev = r->label;
+      places = r->place_count;
+      dist_m = r->trail_m > r->max_travel_m ? r->trail_m : r->max_travel_m;
+      if (r->place_count >= 2) {
+        const uint32_t span = r->places[r->place_count - 1].seen_ms - r->places[0].seen_ms;
+        mins = span / 60000u;
+      }
+    }
+    const DetGpsSample g = v2_.det_mgr->currentGps();
+    if (g.valid) {
+      const float mi = dist_m / 1609.344f;
+      snprintf(out, cap, "I'm being followed. %.5f,%.5f %s %s; %d places, %.1fmi, %lumin",
+               g.lat_e7 / 1e7, g.lon_e7 / 1e7, dev, sid, places, mi, (unsigned long)mins);
+      return;
+    }
+  }
+  snprintf(out, cap, "I'm being followed. No GPS fix. %s %s; %d places", dev, sid, places);
+}
+
+void AppUi::sendFollowerNow(uint8_t send_to, bool open_sent_screen) {
+  char msg[160];
+  formatFollowerMsg(fol_alert_id_, msg, sizeof(msg));
+  fol_last_res_ = V2Callbacks::FollowerSendResult{};
+  if (v2_.send_follower_alert) {
+    v2_.send_follower_alert(send_to, msg, fol_last_res_);
+  }
+  fol_resend_on_ = false;  // Resend every 5 min is OFF by default
+  fol_resend_to_ = send_to;
+  fol_resend_id_ = fol_alert_id_;
+  fol_sent_sel_ = 0;
+  if (open_sent_screen) switchTo(ScrFollowerSent);
+}
+
+void AppUi::buildFollowerAlertUi(FollowerAlertState& out) const {
+  out = FollowerAlertState{};
+  fillFollowerBar(out.bar);
+  out.id_hash = fol_alert_id_;
+  out.focused = fol_alert_sel_;
+  fmtShortId(fol_alert_id_, out.short_id, sizeof(out.short_id));
+  if (!v2_.det_mgr) return;
+  const DetRecord* r = v2_.det_mgr->store().findById(fol_alert_id_);
+  if (!r) r = v2_.det_mgr->pendingAlert();
+  if (!r) return;
+  snprintf(out.device_name, sizeof(out.device_name), "%s", r->label);
+  out.rssi = r->last_rssi;
+  out.place_count = r->place_count;
+  const float dist_m = r->trail_m > r->max_travel_m ? r->trail_m : r->max_travel_m;
+  const float mi = dist_m / 1609.344f;
+  uint32_t mins = 0;
+  if (r->place_count >= 2 && r->places[r->place_count - 1].seen_ms >= r->places[0].seen_ms) {
+    mins = (r->places[r->place_count - 1].seen_ms - r->places[0].seen_ms) / 60000u;
+  }
+  snprintf(out.summary, sizeof(out.summary), "Seen at %d places over %.1f mi / %lu min",
+           r->place_count, mi, (unsigned long)mins);
+}
+
+void AppUi::buildFollowerDetailUi(FollowerDetailState& out) const {
+  out = FollowerDetailState{};
+  fillFollowerBar(out.bar);
+  out.id_hash = fol_alert_id_;
+  out.focused = fol_detail_sel_;
+  fmtShortId(fol_alert_id_, out.short_id, sizeof(out.short_id));
+  if (!v2_.det_mgr) return;
+  const DetRecord* r = v2_.det_mgr->store().findById(fol_alert_id_);
+  if (!r) return;
+  snprintf(out.device_name, sizeof(out.device_name), "%s", r->label);
+  out.total_places = r->place_count;
+  const int start = r->place_count > 4 ? r->place_count - 4 : 0;
+  out.shown_places = 0;
+  const uint32_t now_ms = millis();
+  for (int i = start; i < r->place_count && out.shown_places < 4; ++i) {
+    FollowerPlaceRow& row = out.places[out.shown_places++];
+    row.lat_e7 = r->places[i].lat_e7;
+    row.lon_e7 = r->places[i].lon_e7;
+    row.rssi = r->places[i].rssi;
+    if (r->places[i].wall_ts > 0) {
+      wallclock::formatHm(r->places[i].wall_ts, row.time_str, sizeof(row.time_str));
+    } else {
+      const uint32_t ago_m = (now_ms >= r->places[i].seen_ms) ? ((now_ms - r->places[i].seen_ms) / 60000u) : 0;
+      snprintf(row.time_str, sizeof(row.time_str), "-%lum", (unsigned long)ago_m);
+    }
+  }
+}
+
+void AppUi::buildFollowerConfirmUi(FollowerConfirmState& out) const {
+  out = FollowerConfirmState{};
+  fillFollowerBar(out.bar);
+  out.send_to = fol_confirm_to_;
+  out.focused = fol_confirm_sel_;
+  if (v2_.dest_labels) {
+    v2_.dest_labels(fol_confirm_to_, out.mt_dest, sizeof(out.mt_dest), out.mc_dest, sizeof(out.mc_dest));
+  } else {
+    const char* dn = (fol_confirm_to_ == FollowerSendTeam) ? "Team"
+                   : (fol_confirm_to_ == FollowerSendContacts ? "Contact" : "Public");
+    snprintf(out.mt_dest, sizeof(out.mt_dest), "Meshtastic: %s", dn);
+    snprintf(out.mc_dest, sizeof(out.mc_dest), "MeshCore: %s", dn);
+  }
+  char sid[8] = "#0000";
+  fmtShortId(fol_alert_id_, sid, sizeof(sid));
+  if (v2_.det_mgr) {
+    const DetGpsSample g = v2_.det_mgr->currentGps();
+    if (g.valid) snprintf(out.coords, sizeof(out.coords), "%.5f,%.5f", g.lat_e7 / 1e7, g.lon_e7 / 1e7);
+    else snprintf(out.coords, sizeof(out.coords), "No GPS fix");
+    const DetRecord* r = v2_.det_mgr->store().findById(fol_alert_id_);
+    if (r) {
+      const float dist_m = r->trail_m > r->max_travel_m ? r->trail_m : r->max_travel_m;
+      uint32_t mins = 0;
+      if (r->place_count >= 2 && r->places[r->place_count - 1].seen_ms >= r->places[0].seen_ms) {
+        mins = (r->places[r->place_count - 1].seen_ms - r->places[0].seen_ms) / 60000u;
+      }
+      snprintf(out.dev_line, sizeof(out.dev_line), "%s %s; %d places, %.1fmi, %lumin",
+               r->label, sid, r->place_count, dist_m / 1609.344f, (unsigned long)mins);
+    }
+  }
+}
+
+void AppUi::buildFollowerSentUi(FollowerSentState& out) const {
+  out = FollowerSentState{};
+  fillFollowerBar(out.bar);
+  out.mt_ok = fol_last_res_.mt_ok;
+  out.mc_ok = fol_last_res_.mc_ok;
+  snprintf(out.mt_status, sizeof(out.mt_status), "%s", fol_last_res_.mt_status[0] ? fol_last_res_.mt_status : "Queued");
+  snprintf(out.mc_status, sizeof(out.mc_status), "%s", fol_last_res_.mc_status[0] ? fol_last_res_.mc_status : "Queued");
+  out.resend_on = fol_resend_on_;
+  out.focused = fol_sent_sel_;
+  if (fol_resend_on_) {
+    const uint32_t now = millis();
+    const uint32_t rem_s = (fol_resend_next_ms_ > now) ? ((fol_resend_next_ms_ - now) / 1000u) : 0;
+    snprintf(out.countdown, sizeof(out.countdown), "Next update in %lu:%02lu",
+             (unsigned long)(rem_s / 60u), (unsigned long)(rem_s % 60u));
+  } else {
+    snprintf(out.countdown, sizeof(out.countdown), "Off - tap to enable");
+  }
+}
+
+void AppUi::buildMyDevicesUi(MyDevicesState& out) const {
+  out = MyDevicesState{};
+  fillFollowerBar(out.bar);
+  out.focused = mydev_sel_;
+  if (!v2_.det_mgr) return;
+  const LearnSession& ls = v2_.det_mgr->learn();
+  out.mode = uint8_t(ls.state());
+  if (out.mode == 1) {
+    out.learn_found = ls.count();
+    const uint32_t rem_s = ls.remainingMs(millis()) / 1000u;
+    snprintf(out.learn_time, sizeof(out.learn_time), "%lu:%02lu",
+             (unsigned long)(rem_s / 60u), (unsigned long)(rem_s % 60u));
+    return;
+  }
+  if (out.mode == 2) {
+    const int n = ls.count();
+    out.total_pages = n > 0 ? (n + 1) / 2 : 1;
+    int pg = mydev_page_;
+    if (pg >= out.total_pages) pg = out.total_pages - 1;
+    if (pg < 0) pg = 0;
+    out.page = pg;
+    out.learn_selected = ls.selectedCount();
+    for (int i = 0; i < 2; ++i) {
+      const int idx = pg * 2 + i;
+      if (idx < n) {
+        const LearnCandidate& c = ls.at(idx);
+        char sid[8]; fmtShortId(c.id_hash, sid, sizeof(sid));
+        snprintf(out.tiles[i].name, sizeof(out.tiles[i].name), "%s", c.name);
+        snprintf(out.tiles[i].sub, sizeof(out.tiles[i].sub), "%s  %d dBm", sid, int(c.last_rssi));
+        out.tiles[i].selected = c.selected;
+        out.tile_count++;
+      }
+    }
+    return;
+  }
+  const IgnoreList& ig = v2_.det_mgr->ignores();
+  const int n = ig.count();
+  out.total_pages = n > 0 ? (n + 1) / 2 : 1;
+  int pg = mydev_page_;
+  if (pg >= out.total_pages) pg = out.total_pages - 1;
+  if (pg < 0) pg = 0;
+  out.page = pg;
+  for (int i = 0; i < 2; ++i) {
+    const int idx = pg * 2 + i;
+    if (idx < n) {
+      const IgnoredDevice& d = ig.at(idx);
+      char sid[8]; fmtShortId(d.id_hash, sid, sizeof(sid));
+      snprintf(out.tiles[i].name, sizeof(out.tiles[i].name), "%s", d.name);
+      snprintf(out.tiles[i].sub, sizeof(out.tiles[i].sub), "%s - Ignored", sid);
+      out.tile_count++;
+    }
+  }
+}
+
+void AppUi::buildFollowerSettingsUi(FollowerSettingsState& out) const {
+  out = FollowerSettingsState{};
+  fillFollowerBar(out.bar);
+  out.page = fol_set_page_;
+  out.focused = fol_set_sel_;
+  if (v2_.det_mgr) {
+    out.cfg = v2_.det_mgr->followerConfig();
+    out.ignored_count = v2_.det_mgr->ignores().count();
+    out.has_gps = v2_.det_mgr->hasGpsFix();
+  }
+}
+
 void AppUi::handleV2Key(char c) {
   if (c == 0x08 || c == 0x7F || c == 0x1B) {
     if (scr_ == ScrRadios || scr_ == ScrDeviceStatus) {
@@ -2968,7 +3246,19 @@ void AppUi::handleV2Key(char c) {
   } else if (scr_ == ScrUsStatePacks) {
     if (c == 0x08 || c == 0x7F || c == 0x1B) { switchTo(ScrUsStates); return; }
     if (c == '\r' || c == '\n') { handleV2Tap(us_pack_sel_); return; }
-  } else if (scr_ == ScrDetectorDetail || scr_ == ScrTrack) {
+  } else if (scr_ == ScrFollowerDetail) {
+      switchTo(ScrFollowerAlert);
+    } else if (scr_ == ScrFollowerConfirm) {
+      switchTo(ScrFollowerAlert);
+    } else if (scr_ == ScrFollowerSent || scr_ == ScrFollowerAlert) {
+      goHome();
+    } else if (scr_ == ScrMyDevices) {
+      if (v2_.det_mgr && v2_.det_mgr->learn().state() != LearnSession::Idle) v2_.det_mgr->cancelLearn();
+      switchTo(mydev_ret_);
+    } else if (scr_ == ScrFollowerSettings) {
+      if (fol_set_page_ == 1) { fol_set_page_ = 0; fol_set_sel_ = 8; }
+      else { settings_grid_ = true; switchTo(ScrSettings); }
+    } else if (scr_ == ScrDetectorDetail || scr_ == ScrTrack) {
       switchTo(ScrDetector);
     } else if (scr_ == ScrGpsCompass || scr_ == ScrRfScan || scr_ == ScrDetector) {
       switchTo(ScrMore);
@@ -3005,6 +3295,18 @@ void AppUi::handleV2Key(char c) {
     else if (c == '\r' || c == '\n') handleV2Tap(rf_btn_sel_ == 0 ? 20 : 21);
   } else if (scr_ == ScrRadios) {
     if (c == '\r' || c == '\n' || c == ' ') handleV2Tap(radios_sel_ == 2 ? 100 : radios_sel_);
+  } else if (scr_ == ScrFollowerAlert) {
+    if (c == '\r' || c == '\n') handleV2Tap(fol_alert_sel_);
+  } else if (scr_ == ScrFollowerDetail) {
+    if (c == '\r' || c == '\n') handleV2Tap(fol_detail_sel_);
+  } else if (scr_ == ScrFollowerConfirm) {
+    if (c == '\r' || c == '\n') handleV2Tap(fol_confirm_sel_);
+  } else if (scr_ == ScrFollowerSent) {
+    if (c == '\r' || c == '\n') handleV2Tap(fol_sent_sel_);
+  } else if (scr_ == ScrMyDevices) {
+    if (c == '\r' || c == '\n') handleV2Tap(mydev_sel_);
+  } else if (scr_ == ScrFollowerSettings) {
+    if (c == '\r' || c == '\n') handleV2Tap(fol_set_sel_);
   }
 }
 
@@ -3047,7 +3349,7 @@ void AppUi::handleV2Trackball(int sx, int sy, bool click) {
       openTrack(ds.cards[det_sel_].id_hash);
     }
   } else if (scr_ == ScrDetectorDetail) {
-    if (sx != 0 || sy != 0) det_detail_btn_ ^= 1;
+    if (sx != 0 || sy != 0) det_detail_btn_ = (det_detail_btn_ + ((sx > 0 || sy > 0) ? 1 : 2)) % 3;
     if (click) handleV2Tap(det_detail_btn_);
   } else if (scr_ == ScrTrack) {
     if (sx != 0) track_btn_sel_ = (track_btn_sel_ + (sx > 0 ? 1 : 3)) % 4;
@@ -3060,6 +3362,26 @@ void AppUi::handleV2Trackball(int sx, int sy, bool click) {
     if (sy != 0) us_pack_sel_ = (us_pack_sel_ + (sy > 0 ? 1 : 5)) % 6;
     else if (sx != 0 && us_pack_sel_ >= 3) us_pack_sel_ = 3 + ((us_pack_sel_ - 3 + (sx > 0 ? 1 : 2)) % 3);
     if (click) handleV2Tap(us_pack_sel_);
+  } else if (scr_ == ScrFollowerAlert) {
+    if (sx != 0 || sy != 0) fol_alert_sel_ = (fol_alert_sel_ + ((sx > 0 || sy > 0) ? 1 : 3)) % 4;
+    if (click) handleV2Tap(fol_alert_sel_);
+  } else if (scr_ == ScrFollowerDetail) {
+    if (sx != 0 || sy != 0) fol_detail_sel_ = (fol_detail_sel_ + ((sx > 0 || sy > 0) ? 1 : 2)) % 3;
+    if (click) handleV2Tap(fol_detail_sel_);
+  } else if (scr_ == ScrFollowerConfirm) {
+    if (sx != 0 || sy != 0) fol_confirm_sel_ = (fol_confirm_sel_ + ((sx > 0 || sy > 0) ? 1 : 4)) % 5;
+    if (click) handleV2Tap(fol_confirm_sel_);
+  } else if (scr_ == ScrFollowerSent) {
+    if (sx != 0 || sy != 0) fol_sent_sel_ = (fol_sent_sel_ + ((sx > 0 || sy > 0) ? 1 : 2)) % 3;
+    if (click) handleV2Tap(fol_sent_sel_);
+  } else if (scr_ == ScrMyDevices) {
+    const int nbtn = (v2_.det_mgr && (v2_.det_mgr->learn().state() == LearnSession::Scanning ||
+                                      v2_.det_mgr->learn().state() == LearnSession::CancelledMoved)) ? 2 : 6;
+    if (sx != 0 || sy != 0) mydev_sel_ = (mydev_sel_ + ((sx > 0 || sy > 0) ? 1 : (nbtn - 1))) % nbtn;
+    if (click) handleV2Tap(mydev_sel_);
+  } else if (scr_ == ScrFollowerSettings) {
+    if (sx != 0 || sy != 0) fol_set_sel_ = (fol_set_sel_ + ((sx > 0 || sy > 0) ? 1 : 8)) % 9;
+    if (click) handleV2Tap(fol_set_sel_);
   }
 }
 
@@ -3084,6 +3406,7 @@ void AppUi::handleV2Tap(int hit) {
     else if (hit == 21) goHome();
   } else if (scr_ == ScrDetector) {
     if (hit == 100) goHome();
+    else if (hit == 101) openMyDevices(false);
     else if (hit >= 10 && hit < 10 + CatCount) {
       det_cat_on_[hit - 10] = !det_cat_on_[hit - 10];
       det_top_ = 0;
@@ -3096,7 +3419,11 @@ void AppUi::handleV2Tap(int hit) {
     }
   } else if (scr_ == ScrDetectorDetail) {
     if (hit == 0) openTrack(det_detail_id_);
-    else if (hit == 1) switchTo(ScrDetector);
+    else if (hit == 1) {
+      if (v2_.det_mgr) v2_.det_mgr->ignoreDevice(det_detail_id_);
+      notify("Added to My Devices");
+      switchTo(ScrDetector);
+    } else if (hit == 2) switchTo(ScrDetector);
   } else if (scr_ == ScrTrack) {
     if (hit == 50 && v2_.det_mgr) {
       v2_.det_mgr->setBeepEnabled(!v2_.det_mgr->beepEnabled());
@@ -3127,6 +3454,132 @@ void AppUi::handleV2Tap(int hit) {
       if (us_state_page_ + 1 < pages) ++us_state_page_;
     } else if (hit == 6) {
       switchTo(ScrMapDlMenu);
+    }
+  } else if (scr_ == ScrFollowerAlert) {
+    if (hit == 0) {
+      fol_confirm_to_ = v2_.det_mgr ? v2_.det_mgr->followerConfig().send_to : FollowerSendPublic;
+      fol_confirm_sel_ = 3;  // Always open Confirm with Cancel focused!
+      switchTo(ScrFollowerConfirm);
+    } else if (hit == 1) {
+      if (v2_.det_mgr) v2_.det_mgr->ignoreDevice(fol_alert_id_);
+      notify("Ignored (added to My Devices)");
+      goHome();
+    } else if (hit == 2) {
+      fol_detail_sel_ = 2;  // Track focused
+      switchTo(ScrFollowerDetail);
+    } else if (hit == 3) {
+      if (v2_.det_mgr) v2_.det_mgr->dismissAlert(fol_alert_id_);
+      goHome();
+    }
+  } else if (scr_ == ScrFollowerDetail) {
+    if (hit == 0) switchTo(ScrFollowerAlert);
+    else if (hit == 1) {
+      if (v2_.det_mgr) v2_.det_mgr->ignoreDevice(fol_alert_id_);
+      notify("Ignored (added to My Devices)");
+      goHome();
+    } else if (hit == 2) {
+      openTrack(fol_alert_id_);
+    }
+  } else if (scr_ == ScrFollowerConfirm) {
+    if (hit >= 0 && hit <= 2) {
+      fol_confirm_to_ = uint8_t(hit);
+      fol_confirm_sel_ = hit;
+    } else if (hit == 3) {
+      switchTo(ScrFollowerAlert);
+    } else if (hit == 4) {
+      sendFollowerNow(fol_confirm_to_, true);
+    }
+  } else if (scr_ == ScrFollowerSent) {
+    if (hit == 0) {
+      fol_resend_on_ = !fol_resend_on_;
+      if (fol_resend_on_) {
+        const uint32_t now = millis();
+        fol_resend_next_ms_ = now + 5u * 60u * 1000u;
+        fol_resend_end_ms_  = now + 30u * 60u * 1000u;
+      }
+    } else if (hit == 1) {
+      fol_resend_on_ = false;
+      notify("Location sharing stopped");
+      goHome();
+    } else if (hit == 2) {
+      goHome();
+    }
+  } else if (scr_ == ScrMyDevices && v2_.det_mgr) {
+    const auto st = v2_.det_mgr->learn().state();
+    if (st == LearnSession::Scanning) {
+      if (hit == 0) { v2_.det_mgr->cancelLearn(); mydev_sel_ = 2; }
+      else if (hit == 1) { v2_.det_mgr->finishLearnScan(); mydev_page_ = 0; mydev_sel_ = 2; }
+    } else if (st == LearnSession::CancelledMoved) {
+      if (hit == 0) { v2_.det_mgr->cancelLearn(); mydev_sel_ = 2; }
+      else if (hit == 1) { v2_.det_mgr->startLearn(120000u); mydev_sel_ = 0; }
+    } else if (st == LearnSession::Review) {
+      const int n = v2_.det_mgr->learn().count();
+      const int pages = n > 0 ? (n + 1) / 2 : 1;
+      if (hit == 0 || hit == 1) {
+        const int idx = mydev_page_ * 2 + hit;
+        if (idx < n) v2_.det_mgr->learn().toggle(idx);
+      } else if (hit == 2) {
+        const int saved = v2_.det_mgr->commitLearnSelected();
+        char b[40]; snprintf(b, sizeof(b), "Saved %d device(s)", saved);
+        notify(b);
+        mydev_page_ = 0; mydev_sel_ = 2;
+      } else if (hit == 3) {
+        v2_.det_mgr->cancelLearn(); mydev_page_ = 0; mydev_sel_ = 2;
+      } else if (hit == 4 && mydev_page_ > 0) {
+        --mydev_page_;
+      } else if (hit == 5 && mydev_page_ + 1 < pages) {
+        ++mydev_page_;
+      }
+    } else {
+      const int n = v2_.det_mgr->ignores().count();
+      const int pages = n > 0 ? (n + 1) / 2 : 1;
+      if (hit == 0 || hit == 1) {
+        const int idx = mydev_page_ * 2 + hit;
+        if (idx < n && v2_.det_mgr->removeIgnored(idx)) notify("Removed from My Devices");
+      } else if (hit == 2) {
+        v2_.det_mgr->startLearn(120000u);
+        mydev_sel_ = 0;
+      } else if (hit == 3) {
+        switchTo(mydev_ret_);
+      } else if (hit == 4) {
+        openFollowerSettings();
+      } else if (hit == 5) {
+        if (mydev_page_ + 1 < pages) ++mydev_page_;
+        else if (mydev_page_ > 0) --mydev_page_;
+      }
+    }
+  } else if (scr_ == ScrFollowerSettings && v2_.det_mgr) {
+    FollowerConfig cfg = v2_.det_mgr->followerConfig();
+    bool changed = false;
+    if (fol_set_page_ == 0) {
+      if (hit == 0) { cfg.enabled = true; changed = true; }
+      else if (hit == 1) { cfg.enabled = false; changed = true; }
+      else if (hit >= 2 && hit <= 4) { cfg.applySensitivity(uint8_t(hit - 2)); changed = true; }
+      else if (hit == 5) {
+        static const uint8_t kPl[] = {2, 3, 4, 5};
+        int idx = 0; for (int i = 0; i < 4; ++i) if (kPl[i] == cfg.min_places) idx = i;
+        cfg.min_places = kPl[(idx + 1) % 4]; changed = true;
+      } else if (hit == 6) {
+        static const uint16_t kDm[] = {300, 500, 750, 1000};
+        int idx = 0; for (int i = 0; i < 4; ++i) if (kDm[i] == cfg.min_dist_m) idx = i;
+        cfg.min_dist_m = kDm[(idx + 1) % 4]; changed = true;
+      } else if (hit == 7) { settings_grid_ = true; switchTo(ScrSettings); }
+      else if (hit == 8) { fol_set_page_ = 1; fol_set_sel_ = cfg.send_to; }
+    } else {
+      if (hit >= 0 && hit <= 2) { cfg.send_to = uint8_t(hit); changed = true; }
+      else if (hit == 3) {
+        static const uint16_t kWm[] = {30, 60, 90, 120};
+        int idx = 0; for (int i = 0; i < 4; ++i) if (kWm[i] == cfg.window_min) idx = i;
+        cfg.window_min = kWm[(idx + 1) % 4]; changed = true;
+      } else if (hit == 4) { cfg.sound = !cfg.sound; changed = true; }
+      else if (hit == 5) { cfg.auto_send = !cfg.auto_send; changed = true; }
+      else if (hit == 6) { openMyDevices(true); }
+      else if (hit == 7) { fol_set_page_ = 0; fol_set_sel_ = 8; }
+      else if (hit == 8) { settings_grid_ = true; switchTo(ScrSettings); }
+    }
+    if (changed) {
+      v2_.det_mgr->setFollowerConfig(cfg);
+      if (v2_.save_follower_cfg) v2_.save_follower_cfg(cfg);
     }
   } else if (scr_ == ScrUsStatePacks && v2_.us_map_dl) {
     const int n = v2_.us_map_dl->packCount();

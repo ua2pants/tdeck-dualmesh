@@ -705,9 +705,10 @@ void DetectorScreen::build(lv_obj_t* parent) {
   makeRect(root_, 0, 0, kW, 25, kBar);
   makeRect(root_, 0, 24, kW, 1, 0x28384A);
   makeCircle(root_, 8, 9, 8, kBlue);
-  lbl_hdr_  = makeLbl(root_, 21, 3, 185, "Scanning BLE + WiFi", 14, kWhite);
-  lbl_hits_ = makeLbl(root_, 208, 4, 52, "0 hits", 12, kMuted, LV_TEXT_ALIGN_RIGHT);
-  makeBtn(root_, 264, 2, 52, 21, "Home", false, false, 12);
+  lbl_hdr_  = makeLbl(root_, 20, 3, 146, "Scanning", 14, kWhite);
+  lbl_hits_ = makeLbl(root_, 166, 4, 42, "0", 12, kMuted, LV_TEXT_ALIGN_RIGHT);
+  makeBtn(root_, 212, 2, 50, 21, "Mine", false, false, 12);
+  makeBtn(root_, 265, 2, 51, 21, "Home", false, false, 12);
 
   // Horizontally scrollable container of BIGGER category filter buttons
   chip_strip_ = makeRect(root_, 4, 27, 312, 38, kBg);
@@ -759,7 +760,7 @@ void DetectorScreen::setVisible(bool v) {
 }
 
 void DetectorScreen::update(const DetectorUiState& s) {
-  setLbl(lbl_hdr_, s.scanning ? "Scanning BLE + WiFi" : "Detector paused");
+  setLbl(lbl_hdr_, !s.has_gps ? "Needs GPS" : (s.scanning ? "Scanning BLE+WiFi" : "Detector paused"));
   char hb[20];
   std::snprintf(hb, sizeof(hb), "%d hit%s", s.total_hits, s.total_hits == 1 ? "" : "s");
   setLbl(lbl_hits_, hb);
@@ -812,7 +813,8 @@ void DetectorScreen::update(const DetectorUiState& s) {
 }
 
 int DetectorScreen::hitTest(int x, int y, int chip_scroll_x) const {
-  if (y < 26 && x >= 256) return 100;
+  if (y < 26 && x >= 262) return 100;
+  if (y < 26 && x >= 208) return 101;
   if (y >= 26 && y < 66) {
     const int rx = (x - 4) + chip_scroll_x;
     const int idx = rx / (kChipW + kChipGap);
@@ -838,8 +840,9 @@ void DetectorDetailScreen::build(lv_obj_t* parent) {
   lv_label_set_long_mode(lbl_body_, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_line_space(lbl_body_, 3, 0);
 
-  btn_track_ = makeBtn(root_, 6, 194, 150, 42, "Track", true, true, 14);
-  btn_back_  = makeBtn(root_, 164, 194, 150, 42, "Back", false, false, 14);
+  btn_track_ = makeBtn(root_, 6,   194, 99, 42, "Track",     true,  true,  14);
+  btn_mine_  = makeBtn(root_, 110, 194, 100, 42, "It's mine", false, false, 14);
+  btn_back_  = makeBtn(root_, 215, 194, 99, 42, "Back",      false, false, 14);
 }
 
 void DetectorDetailScreen::setVisible(bool v) {
@@ -866,12 +869,17 @@ void DetectorDetailScreen::update(const DetectorDetailState& s) {
                 a1, a2, (unsigned long)s.hit_count, s.travel_m,
                 s.following ? " [FOLLOWING]" : "", s.reason);
   setLbl(lbl_body_, body);
-  styleBtn(btn_track_, true, s.focused_btn == 0);
-  styleBtn(btn_back_, false, s.focused_btn == 1);
+  styleBtn(btn_track_, true,  s.focused_btn == 0);
+  styleBtn(btn_mine_,  false, s.focused_btn == 1);
+  styleBtn(btn_back_,  false, s.focused_btn == 2);
 }
 
 int DetectorDetailScreen::hitTest(int x, int y) const {
-  if (y >= 190) return x < 160 ? 0 : 1;
+  if (y >= 190) {
+    if (x < 108) return 0;
+    if (x < 212) return 1;
+    return 2;
+  }
   return -1;
 }
 

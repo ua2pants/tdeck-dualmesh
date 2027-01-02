@@ -171,6 +171,7 @@ struct DetectorCardView {
 
 struct DetectorUiState {
   bool scanning = true;
+  bool has_gps = true;
   int total_hits = 0;
   bool cat_on[CatCount] = {true, true, true, true, true};
   int chip_scroll_x = 0;
@@ -225,7 +226,7 @@ struct DetectorDetailState {
   uint32_t hit_count = 0;
   float travel_m = 0.0f;
   bool following = false;
-  int focused_btn = 0;  // 0 = Track, 1 = Back
+  int focused_btn = 0;  // 0 = Track, 1 = It's mine, 2 = Back
 };
 
 class DetectorDetailScreen {
@@ -234,12 +235,13 @@ class DetectorDetailScreen {
   void setVisible(bool v);
   lv_obj_t* root() const { return root_; }
   void update(const DetectorDetailState& s);
-  int hitTest(int x, int y) const;  // 0 = Track, 1 = Back
+  int hitTest(int x, int y) const;  // 0 = Track, 1 = It's mine, 2 = Back
  private:
   lv_obj_t* root_ = nullptr;
   lv_obj_t* lbl_title_ = nullptr;
   lv_obj_t* lbl_body_ = nullptr;
   lv_obj_t* btn_track_ = nullptr;
+  lv_obj_t* btn_mine_ = nullptr;
   lv_obj_t* btn_back_ = nullptr;
 };
 

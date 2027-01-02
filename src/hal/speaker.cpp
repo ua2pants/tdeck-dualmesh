@@ -19,6 +19,7 @@ bool g_ok = false;
 volatile bool g_alarm = false;
 volatile uint8_t g_vol = 7;
 volatile uint16_t g_beep_hz = 0, g_beep_ms = 0;
+volatile bool g_triple = false;
 TaskHandle_t g_task = nullptr;
 
 // Writes ms of a sine tone (hz = 0: silence) at the current volume.
@@ -42,7 +43,17 @@ void tone(uint16_t hz, uint16_t ms) {
 
 void task(void*) {
   for (;;) {
-    if (g_beep_ms) {
+    if (g_triple) {
+      g_triple = false;
+      // Short, sharp, noticeable rising triple beep (~340 ms total, no long tones).
+      tone(1760, 55);
+      tone(0, 55);
+      tone(1975, 55);
+      tone(0, 55);
+      tone(2217, 70);
+      tone(0, 50);
+      i2s_zero_dma_buffer(kPort);
+    } else if (g_beep_ms) {
       const uint16_t hz = g_beep_hz, ms = g_beep_ms;
       g_beep_ms = 0;
       tone(hz, ms);
@@ -101,6 +112,10 @@ void beep(uint16_t hz, uint16_t ms) {
   if (!g_ok && !begin()) return;
   g_beep_hz = hz;
   g_beep_ms = ms;
+}
+void tripleBeep() {
+  if (!g_ok && !begin()) return;
+  g_triple = true;
 }
 
 }  // namespace speaker

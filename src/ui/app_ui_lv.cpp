@@ -107,6 +107,12 @@ struct AppUi::LvChat {
   TrackScreen track;
   UsStatePickerScreen us_states;
   UsStatePacksScreen us_packs;
+  FollowerAlertScreen fol_alert;
+  FollowerDetailScreen fol_detail;
+  FollowerConfirmScreen fol_confirm;
+  FollowerSentScreen fol_sent;
+  MyDevicesScreen my_devices;
+  FollowerSettingsScreen fol_settings;
   // Combined Messages Inbox (large 2-line rows)
   lv_obj_t* ilist = nullptr;
   lv_obj_t* irow[kIRows] = {};
@@ -859,7 +865,13 @@ void AppUi::lvBuildChat() {
   c->det_detail.build(c->scr); regV2(c->det_detail.root());
   c->track.build(c->scr);      regV2(c->track.root());
   c->us_states.build(c->scr);  regV2(c->us_states.root());
-  c->us_packs.build(c->scr);   regV2(c->us_packs.root());
+  c->us_packs.build(c->scr);     regV2(c->us_packs.root());
+  c->fol_alert.build(c->scr);    regV2(c->fol_alert.root());
+  c->fol_detail.build(c->scr);   regV2(c->fol_detail.root());
+  c->fol_confirm.build(c->scr);  regV2(c->fol_confirm.root());
+  c->fol_sent.build(c->scr);     regV2(c->fol_sent.root());
+  c->my_devices.build(c->scr);   regV2(c->my_devices.root());
+  c->fol_settings.build(c->scr); regV2(c->fol_settings.root());
 
 }
 
@@ -1290,6 +1302,12 @@ void AppUi::lvDrawChat(bool force) {
   const bool show_trk  = !pnl && !show_picker && !show_grid && scr_ == ScrTrack;
   const bool show_uss  = !pnl && !show_picker && !show_grid && scr_ == ScrUsStates;
   const bool show_usp  = !pnl && !show_picker && !show_grid && scr_ == ScrUsStatePacks;
+  const bool show_fa   = !pnl && !show_picker && !show_grid && scr_ == ScrFollowerAlert;
+  const bool show_fd   = !pnl && !show_picker && !show_grid && scr_ == ScrFollowerDetail;
+  const bool show_fc   = !pnl && !show_picker && !show_grid && scr_ == ScrFollowerConfirm;
+  const bool show_fs   = !pnl && !show_picker && !show_grid && scr_ == ScrFollowerSent;
+  const bool show_md   = !pnl && !show_picker && !show_grid && scr_ == ScrMyDevices;
+  const bool show_fset = !pnl && !show_picker && !show_grid && scr_ == ScrFollowerSettings;
 
   auto setVis = [](lv_obj_t* o, bool on) {
     if (!o) return;
@@ -1309,6 +1327,12 @@ void AppUi::lvDrawChat(bool force) {
   setVis(c->track.root(), show_trk);
   setVis(c->us_states.root(), show_uss);
   setVis(c->us_packs.root(), show_usp);
+  setVis(c->fol_alert.root(), show_fa);
+  setVis(c->fol_detail.root(), show_fd);
+  setVis(c->fol_confirm.root(), show_fc);
+  setVis(c->fol_sent.root(), show_fs);
+  setVis(c->my_devices.root(), show_md);
+  setVis(c->fol_settings.root(), show_fset);
 
   if (show_uss) {
     UsStatePickerState st{};
@@ -1321,6 +1345,48 @@ void AppUi::lvDrawChat(bool force) {
     UsStatePacksState st{};
     buildUsStatePacksUi(st);
     c->us_packs.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_fa) {
+    FollowerAlertState st{};
+    buildFollowerAlertUi(st);
+    c->fol_alert.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_fd) {
+    FollowerDetailState st{};
+    buildFollowerDetailUi(st);
+    c->fol_detail.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_fc) {
+    FollowerConfirmState st{};
+    buildFollowerConfirmUi(st);
+    c->fol_confirm.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_fs) {
+    FollowerSentState st{};
+    buildFollowerSentUi(st);
+    c->fol_sent.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_md) {
+    MyDevicesState st{};
+    buildMyDevicesUi(st);
+    c->my_devices.update(st);
+    if (force) lv_obj_invalidate(c->scr);
+    return;
+  }
+  if (show_fset) {
+    FollowerSettingsState st{};
+    buildFollowerSettingsUi(st);
+    c->fol_settings.update(st);
     if (force) lv_obj_invalidate(c->scr);
     return;
   }
@@ -1425,6 +1491,13 @@ void AppUi::lvDrawChat(bool force) {
     hs.mt_unread = store_ ? (store_->unreadPrefix("mtc_") + store_->unreadPrefix("mtd_")) : 0;
     hs.mc_unread = store_ ? (store_->unreadPrefix("mcc_") + store_->unreadPrefix("mcd_")) : 0;
     hs.sos_active = sos;
+    if (v2_.det_mgr) {
+      const DetRecord* pa = v2_.det_mgr->pendingAlert();
+      if (pa) {
+        hs.follower_alert = true;
+        snprintf(hs.follower_label, sizeof(hs.follower_label), "%s", pa->label);
+      }
+    }
     hs.selected = home_sel_;
     c->home.update(hs);
     if (force) lv_obj_invalidate(c->scr);
@@ -2254,6 +2327,10 @@ bool AppUi::lvTap(int x, int y) {
   if (!lv_panel_ && scr_ == ScrHome) {
     const int hit = c->home.hitTest(x, y);
     if (hit == -2) openStatus();
+    else if (hit == -3 && v2_.det_mgr) {
+      const DetRecord* pa = v2_.det_mgr->pendingAlert();
+      if (pa) openFollowerAlert(pa->id_hash);
+    }
     else if (hit >= 0) openHomeTile(hit);
     return true;
   }
@@ -2304,6 +2381,38 @@ bool AppUi::lvTap(int x, int y) {
   }
   if (!lv_panel_ && scr_ == ScrUsStatePacks) {
     const int hit = c->us_packs.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrFollowerAlert) {
+    const int hit = c->fol_alert.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrFollowerDetail) {
+    const int hit = c->fol_detail.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrFollowerConfirm) {
+    const int hit = c->fol_confirm.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrFollowerSent) {
+    const int hit = c->fol_sent.hitTest(x, y);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrMyDevices) {
+    uint8_t mode = 0;
+    if (v2_.det_mgr) mode = uint8_t(v2_.det_mgr->learn().state());
+    const int hit = c->my_devices.hitTest(x, y, mode);
+    if (hit >= 0) handleV2Tap(hit);
+    return true;
+  }
+  if (!lv_panel_ && scr_ == ScrFollowerSettings) {
+    const int hit = c->fol_settings.hitTest(x, y, fol_set_page_);
     if (hit >= 0) handleV2Tap(hit);
     return true;
   }

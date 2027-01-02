@@ -3,6 +3,16 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.0] - 2027-01-02
+
+### Added
+- **Follower alerts (T.A.S.K. Deck)**:
+  - Automatic GPS movement detection (>1.5 mph sustained 10 s or >150 m displacement in 5 min) and place-clustered follower scoring (default Medium: >=3 places >=150 m apart, >=500 m span, >=10 min within a rolling 60-min window; no alerts without a valid GPS fix).
+  - Non-blocking Home banner + More badge, full "Possible follower" alert popup (opens with Details focused), north-up GPS breadcrumb trail + sighting table + Track button, Send confirmation (defaults to **Public** on both Meshtastic and MeshCore, opens with Cancel focused), and Alert Sent screen with optional 5-min location resend toggle (off by default, auto-stops after 30 min).
+  - **My Devices** ignore list persisted on SD (`/sd/dualmesh/detector/my_devices.txt`) with **Learn my devices (2 min)** stationary scan + review step before saving, reachable from Detector and Settings.
+  - **Follower alert settings** (Settings > System > Follower alerts): On/Off, Sensitivity (Low/Medium/High), Minimum places/distance, **Send alerts to** (Public / Team / Contacts, saved in `settings.ini`), Time window, Auto-send (off by default), and Alert sound (short sharp rising triple beep).
+  - Tighter rotating-MAC grouping for Apple Find My and Samsung SmartTag advertisements (rejects ambiguous multi-candidate merges; short Find My frames no longer collide).
+
 ## [0.1.14] - unreleased
 
 ### Added

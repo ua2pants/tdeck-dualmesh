@@ -12,6 +12,7 @@ void setVolume(uint8_t v);    // 0 = silent .. 10 = loudest
 void alarm(bool on);          // starts/stops the repeating alarm pattern
 bool alarming();
 void beep(uint16_t hz, uint16_t ms);  // a single short tone (e.g. a test of the volume)
+void tripleBeep();                    // quick sharp triple beep for follower alerts
 
 }  // namespace speaker
 }  // namespace dm

@@ -165,12 +165,11 @@ MatchResult matchBle(const BleAdvInput& in) {
       const uint8_t dev_bits = status & 0x30;
       if (dev_bits == 0x10 || dev_bits == 0x20) {
         // Stable ID hash: use FindMy key bytes when full frame (0x19) is present
+        // Full separated frame (0x19) carries part of the public key -> stable hash.
+        // Short frame (0x02) has no unique key -> keep mac_hash (do not merge all short frames).
         uint32_t id_h = mac_hash;
         if (plen == 0x19 && in.mfg_len >= 10) {
           id_h = fnv1a(in.mfg_data + 3, 6, 0xA17A9001u);
-        } else if (in.mfg_len >= 4) {
-          uint8_t key_hint[4] = {type, plen, dev_bits, in.mfg_data[3]};
-          id_h = fnv1a(key_hint, 4, 0xA17A9002u);
         }
         const bool is_airtag = (dev_bits == 0x10);
         char why[64];

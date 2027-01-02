@@ -331,6 +331,8 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     {">dl_lang", "Get languages", Type::Action, 0, 0, 0, 0, false, "(from GitHub)", GSystem},
     {">ota", "Update firmware", Type::Action, 0, 0, 0, 0, false, "(from GitHub)", GSystem},
     {"cpu_eco", "Power save (CPU)", Type::Bool, 0, 1, 1, 0, false, nullptr, GSystem},
+    {">follower", "Follower alerts", Type::Action, 0, 0, 0, 0, false, "(rules / send)", GSystem},
+    {">my_devices", "My Devices", Type::Action, 0, 0, 0, 0, false, "(ignored list)", GSystem},
     {"detector_bg", "Background detector", Type::Bool, 0, 0, 0, 0, false, nullptr, GSystem},
     {"debug_log", "Debug log", Type::Bool, 0, 1, 1, 0, false, nullptr, GSystem},
     {">nvs", "Internal NVS", Type::Action, 0, 0, 0, 0, false, "(view / clear)", GSystem},
