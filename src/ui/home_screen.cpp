@@ -1,3 +1,4 @@
+#include "ui/theme.h"
 // SPDX-License-Identifier: MIT
 // DualMesh – 3x2 icon-grid Home Screen (pure LVGL shapes, original icons).
 #include "ui/home_screen.h"
@@ -9,7 +10,7 @@ namespace dm {
 
 namespace {
 
-inline lv_color_t hex(uint32_t c) { return lv_color_hex(c); }
+inline lv_color_t hex(uint32_t c) { return lv_color_hex(dm::theme::map(c)); }
 
 void clearStyle(lv_obj_t* o) {
   lv_obj_set_style_radius(o, 0, 0);
@@ -249,7 +250,7 @@ void HomeScreen::build(lv_obj_t* parent) {
       msg_badge_ = lv_label_create(t);
       lv_obj_align(msg_badge_, LV_ALIGN_TOP_RIGHT, -5, 4);
       lv_obj_set_style_text_font(msg_badge_, &dm_font_12, 0);
-      lv_obj_set_style_text_color(msg_badge_, lv_color_black(), 0);
+      lv_obj_set_style_text_color(msg_badge_, hex(0x000000), 0);
       lv_obj_set_style_bg_color(msg_badge_, hex(0xFACC15), 0);
       lv_obj_set_style_bg_opa(msg_badge_, LV_OPA_COVER, 0);
       lv_obj_set_style_radius(msg_badge_, 7, 0);
@@ -346,7 +347,7 @@ void HomeScreen::update(const HomeState& s) {
     setLbl(lbl_batt_, bt);
     const bool low = s.batt_pct <= 15;
     lv_obj_set_style_bg_opa(lbl_batt_, low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(lbl_batt_, low ? lv_color_white() : hex(0xE2E8F0), 0);
+    lv_obj_set_style_text_color(lbl_batt_, low ? hex(0xFFFFFF) : hex(0xE2E8F0), 0);
     lv_obj_set_style_border_color(lbl_batt_, hex(low ? 0xEF4444 : 0x94A3B8), 0);
   }
 
@@ -358,11 +359,11 @@ void HomeScreen::update(const HomeState& s) {
     if (sos_on) {
       lv_obj_set_style_bg_color(tile_[i], hex(focused ? 0x7F1D1D : 0x5C1515), 0);
       lv_obj_set_style_border_color(tile_[i], hex(focused ? 0xFCA5A5 : 0xEF4444), 0);
-      lv_obj_set_style_border_width(tile_[i], 2, 0);
+      lv_obj_set_style_border_width(tile_[i], 3, 0);
     } else if (focused) {
       lv_obj_set_style_bg_color(tile_[i], hex(0x223449), 0);
       lv_obj_set_style_border_color(tile_[i], hex(0x38BDF8), 0);
-      lv_obj_set_style_border_width(tile_[i], 2, 0);
+      lv_obj_set_style_border_width(tile_[i], 3, 0);
     } else {
       lv_obj_set_style_bg_color(tile_[i], hex(0x182330), 0);
       lv_obj_set_style_border_color(tile_[i], hex(0x2B3B4E), 0);
@@ -398,7 +399,7 @@ void HomeScreen::update(const HomeState& s) {
       setLbl(badge, ub);
       lv_obj_set_style_bg_color(badge, hex(0xFACC15), 0);
       lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-      lv_obj_set_style_text_color(badge, lv_color_black(), 0);
+      lv_obj_set_style_text_color(badge, hex(0x000000), 0);
     } else {
       setLbl(badge, "0");
       lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);

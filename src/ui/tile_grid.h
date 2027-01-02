@@ -78,6 +78,8 @@ struct BigPickerState {
   int page_count = 0;                 // 0..4 items on this page
   char labels[kPerPage][36] = {};
   int global_idx[kPerPage] = {};
+  bool swatches = false;             // theme picker: show color swatches
+  uint32_t swatch[kPerPage][3] = {};  // bg, accent, focus (RGB888)
 };
 
 class BigPickerScreen {
@@ -102,6 +104,7 @@ class BigPickerScreen {
   lv_obj_t* opt_btn_[4] = {};
   lv_obj_t* opt_lbl_[4] = {};
   lv_obj_t* opt_tag_[4] = {};
+  lv_obj_t* opt_sw_[4][3] = {};
   lv_obj_t* btn_prev_ = nullptr;
   lv_obj_t* btn_back_ = nullptr;
   lv_obj_t* btn_next_ = nullptr;

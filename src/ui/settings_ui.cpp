@@ -267,6 +267,7 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     {"!clear_chat", "Clear open chat", Type::Action, 0, 0, 0, 0, false, "(click twice)", GMessages},
     {"!clear_channels", "Clear chan. chats", Type::Action, 0, 0, 0, 0, false, "(click twice)", GMessages},
     {"sos_interval_min", "SOS interval, min", Type::Int, 2, 60, 1, 0, false, nullptr, GMessages},
+    {">theme", "Theme", Type::Action, 0, 0, 0, 0, false, "(colors)", GScreen},
     {"screen_brightness", "Brightness", Type::Int, 1, 16, 1, 0, false, nullptr, GScreen},
     {"screen_timeout_s", "Off after, sec", Type::Int, 0, 600, 5, 0, false, "never", GScreen},
     {"screen_timeout_usb", "Off on USB too", Type::Bool, 0, 1, 1, 0, false, nullptr, GScreen},

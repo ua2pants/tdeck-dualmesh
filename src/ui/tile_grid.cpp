@@ -1,3 +1,4 @@
+#include "ui/theme.h"
 // SPDX-License-Identifier: MIT
 #include "ui/tile_grid.h"
 
@@ -7,7 +8,7 @@
 namespace dm {
 
 namespace {
-inline lv_color_t hex(uint32_t c) { return lv_color_hex(c); }
+inline lv_color_t hex(uint32_t c) { return lv_color_hex(dm::theme::map(c)); }
 
 void clearStyle(lv_obj_t* o) {
   lv_obj_set_style_radius(o, 0, 0);
@@ -284,6 +285,19 @@ void BigPickerScreen::build(lv_obj_t* parent) {
     lv_obj_set_style_text_color(tag, hex(0x4ADE80), 0);
     opt_tag_[i] = tag;
 
+    for (int k = 0; k < 3; ++k) {
+      lv_obj_t* sw = lv_obj_create(b);
+      clearStyle(sw);
+      lv_obj_set_pos(sw, 46 + k * 20, 6);
+      lv_obj_set_size(sw, 16, 16);
+      lv_obj_set_style_radius(sw, 8, 0);
+      lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_width(sw, 1, 0);
+      lv_obj_set_style_border_color(sw, hex(0x94A3B8), 0);
+      lv_obj_add_flag(sw, LV_OBJ_FLAG_HIDDEN);
+      opt_sw_[i][k] = sw;
+    }
+
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_pos(l, 8, 22);
     lv_obj_set_width(l, kBtnW - 16);
@@ -332,6 +346,24 @@ void BigPickerScreen::update(const BigPickerState& s) {
     const bool foc = (i == s.focused_slot);
     setLbl(opt_lbl_[i], s.labels[i]);
     setLbl(opt_tag_[i], cur ? "CURRENT" : "");
+    if (s.swatches) {  // swatches sit top-centre, so the CURRENT tag moves to the bottom-centre
+      lv_obj_set_width(opt_tag_[i], kBtnW - 16);
+      lv_obj_set_style_text_align(opt_tag_[i], LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_set_pos(opt_tag_[i], 8, 48);
+    } else {
+      lv_obj_set_width(opt_tag_[i], LV_SIZE_CONTENT);
+      lv_obj_set_style_text_align(opt_tag_[i], LV_TEXT_ALIGN_LEFT, 0);
+      lv_obj_set_pos(opt_tag_[i], 8, 5);
+    }
+    for (int k = 0; k < 3; ++k) {
+      if (!opt_sw_[i][k]) continue;
+      if (s.swatches) {
+        lv_obj_clear_flag(opt_sw_[i][k], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_bg_color(opt_sw_[i][k], lv_color_hex(s.swatch[i][k]), 0);
+      } else {
+        lv_obj_add_flag(opt_sw_[i][k], LV_OBJ_FLAG_HIDDEN);
+      }
+    }
     if (cur) {
       lv_obj_set_style_bg_color(opt_btn_[i], hex(foc ? 0x16533D : 0x113B2C), 0);
       lv_obj_set_style_border_color(opt_btn_[i], hex(foc ? 0x38BDF8 : 0x22C55E), 0);

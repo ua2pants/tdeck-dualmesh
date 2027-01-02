@@ -74,7 +74,8 @@
 #include <WiFi.h>
 #include "net/okapi.h"
 #include "net/tls_gate.h"
-#include "ui/logo/task_deck_logo.h"  // only here (static const data)
+#include "ui/logo/task_deck_logo.h"
+#include "ui/theme.h"  // only here (static const data)
 #include "util/appendf.h"
 #include "util/wall_clock.h"
 
@@ -2155,6 +2156,10 @@ static const char* onMenuAction(const char* key) {
     g_ui.openPanel(&g_mqtt_ui);
     return nullptr;
   }
+  if (strcmp(key, ">theme") == 0) {
+    g_ui.openThemePicker();
+    return nullptr;
+  }
   if (strcmp(key, ">about") == 0) {
     char mc[32] = "", mt[16] = "";
     if (g_mc_started) {
@@ -3166,6 +3171,7 @@ void setup() {
       defaultSetting("screen_timeout_s", "20");
       defaultSetting("screen_timeout_usb", "0");
       defaultSetting("screen_brightness", "16");
+      defaultSetting("theme", "task");
       defaultSetting("msgs_per_channel", "200");
       defaultSetting("msgs_per_dm", "200");
       defaultSetting("touch_swap_xy", "1");
@@ -3283,9 +3289,15 @@ void setup() {
   const bool touch = g_touch.begin(touchFromStore());
   dm::DLOG.printf("[UI] keyboard layouts: %s; touch %s\n", g_km.loadedSummary(),
                 touch ? "found (GT911)" : "NOT found");
-  if (g_disp_ok)
+  if (g_disp_ok) {
+    dm::theme::set(dm::theme::fromKey(setting("theme", "task")));
+    g_ui.setThemeChangedFn([](const char* k) {
+      g_store.set("theme", k);
+      g_store.save();
+    });
     g_ui.begin(&g_disp, &g_mc_node, &g_mc_radio, &g_msgs, &g_kb, &g_tb, statusView, us, &g_km,
                touch ? &g_touch : nullptr);
+  }
   // The logo for at least 5 s: visible in videos about the firmware, but no longer than it
   // does not bother anyone (the user's wish 16 Nov 2026).
   if (g_splash_ms) g_ui.holdSplashUntil(g_splash_ms + 5000);

@@ -1,7 +1,7 @@
 # T.A.S.K. Deck
 
 <p align="center">
-  <img src="docs/assets/task-deck-logo.svg" alt="T.A.S.K. Deck Logo" width="160">
+  <img src="docs/assets/task-logo.png" alt="T.A.S.K. Deck Logo" width="160">
 </p>
 
 **T.A.S.K. Deck** is a custom MIT-licensed firmware for the **LilyGo T-Deck Plus** running **Meshtastic** and **MeshCore** concurrently on one SX1262 LoRa radio, with a big-touch-target UI, **Crossmesh** combined inbox, **915 MHz & Wi-Fi RF Scan**, **Passive BLE/Wi-Fi Detector & Signal Tracker**, and **US-by-State Offline Maps**.
@@ -13,7 +13,7 @@
 
 | Boot Splash | Home (Crossmesh) | US Maps by State |
 |---|---|---|
-| ![Splash](docs/flash/previews/preview_splash.png) | ![Home](docs/flash/previews/preview_home.png) | ![US States](docs/flash/previews/preview_us_states.png) |
+| ![Splash](docs/flash/previews/preview_splash.png) | ![Home](docs/flash/previews/preview_home.png) | ![Theme picker](docs/flash/previews/preview_theme_picker.png) |
 
 | State Pack Downloader | 915 MHz RF Scan | Passive Detector |
 |---|---|---|
@@ -26,6 +26,18 @@
 - **RF Scan**: 902–928 MHz SX1262 spectrum + scrolling waterfall (pauses mesh cleanly with no TX during scan; SOS interrupts immediately) and 2.4 GHz Wi-Fi channel scanner.
 - **Detector & Track**: Passive BLE + Wi-Fi detection of trackers, body cams, Flock/Raven sensors, ASTM F3411 Remote ID drones, and smart glasses (see [SIGNATURES.md](SIGNATURES.md)), with "Following you" alerts (>10 min & >300 m GPS travel), SD CSV logging, and a Track screen with EMA RSSI, Colder–Hotter bar, sparkline, and GPS-walk gradient direction dial.
 - **Built-in Wi-Fi OTA Updater**: Checks `github.com/ua2pants/task-deck` releases with SHA-256 verification.
+
+## Themes
+
+**Settings > Screen > Theme** picks one of five dark themes. The choice is saved in `settings.ini` as `theme=` and a fresh install starts on **T.A.S.K.**
+
+| Theme | `theme=` | Look |
+|---|---|---|
+| T.A.S.K. (default) | `task` | Near-black `#0f1316`, slate surfaces, amber `#e3a33b` accents, thick light-amber `#ffd479` focus outline |
+| Neon | `neon` | Near-black with electric blue `#2ea8ff` accents |
+| Night Ops | `night` | Pure black with red text and accents for night vision; screen brightness is capped at 5 of 16 |
+| OLED Black | `oled` | Pure black backgrounds with grey text |
+| Classic | `classic` | The v3.0.0 look |
 
 ## Flashing
 

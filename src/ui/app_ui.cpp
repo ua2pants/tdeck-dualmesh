@@ -69,11 +69,26 @@ void AppUi::begin(StatusDisplay* d, McNode* node, McRadio* radio, MsgStore* stor
   dirty_ = true;
 }
 
+void AppUi::openThemePicker() {
+  if (panel_) openPanel(nullptr);
+  settings_grid_ = true;
+  switchTo(ScrSettings);
+  openPicker(PickTheme);
+}
+
+void AppUi::applyTheme(theme::Id id) {
+  const theme::Id from = theme::current();
+  theme::set(id);
+  recolorForTheme(from);
+  if (d_) d_->setBrightness(theme::brightnessFor(set_.screen_brightness));
+  dirty_ = true;
+}
+
 void AppUi::applySettings(const Settings& s) {
   set_ = s;
   if (set_.sensitivity < 1) set_.sensitivity = 1;
   if (set_.sensitivity > 10) set_.sensitivity = 10;
-  if (d_) d_->setBrightness(set_.screen_brightness);
+  if (d_) d_->setBrightness(theme::brightnessFor(set_.screen_brightness));
   if (kb_lit_ && kb_) kb_->setBacklight(set_.kb_backlight);
 }
 
@@ -2462,6 +2477,7 @@ void AppUi::handleGridTap(int hit) {
 // --- Full-Screen Big-Button Picker ---
 
 int AppUi::pickerTotal() const {
+  if (picker_kind_ == PickTheme) return theme::Count;
   if (picker_kind_ == PickSettingsEnum && menu_) return menu_->selectedEnumCount();
   if (picker_kind_ == PickTileRadius) return TileDlUi::kNumRadii;
   if (picker_kind_ == PickTileZoom) return TileDlUi::kNumZooms;
@@ -2474,6 +2490,7 @@ void AppUi::openPicker(PickerKind k) {
   if (k == PickSettingsEnum && menu_) cur = menu_->selectedEnumCurrent();
   else if (k == PickTileRadius && tile_dl_) cur = tile_dl_->radiusIndex();
   else if (k == PickTileZoom && tile_dl_) cur = tile_dl_->zoomIndex();
+  else if (k == PickTheme) cur = theme::current();
   if (cur < 0) cur = 0;
   picker_page_ = cur / BigPickerState::kPerPage;
   picker_slot_ = cur % BigPickerState::kPerPage;
@@ -2494,6 +2511,10 @@ void AppUi::buildPickerState(BigPickerState& out) const {
   } else if (picker_kind_ == PickTileZoom && tile_dl_) {
     snprintf(out.title, sizeof(out.title), "Select Max Zoom");
     out.current_idx = tile_dl_->zoomIndex();
+  } else if (picker_kind_ == PickTheme) {
+    snprintf(out.title, sizeof(out.title), "Theme");
+    out.current_idx = theme::current();
+    out.swatches = true;
   }
   const int base = out.page * BigPickerState::kPerPage;
   out.page_count = 0;
@@ -2504,6 +2525,10 @@ void AppUi::buildPickerState(BigPickerState& out) const {
     if (picker_kind_ == PickSettingsEnum && menu_) lbl = menu_->selectedEnumOpt(g);
     else if (picker_kind_ == PickTileRadius) lbl = TileDlUi::radiusLabel(g);
     else if (picker_kind_ == PickTileZoom) lbl = TileDlUi::zoomLabel(g);
+    else if (picker_kind_ == PickTheme) {
+      lbl = theme::name(theme::Id(g));
+      theme::swatch(theme::Id(g), out.swatch[out.page_count][0], out.swatch[out.page_count][1], out.swatch[out.page_count][2]);
+    }
     snprintf(out.labels[out.page_count], sizeof(out.labels[0]), "%s", lbl ? lbl : "");
     ++out.page_count;
   }
@@ -2514,6 +2539,11 @@ void AppUi::pickerChoose(int global_idx) {
   if (picker_kind_ == PickSettingsEnum && menu_) menu_->selectEnumOption(global_idx);
   else if (picker_kind_ == PickTileRadius && tile_dl_) tile_dl_->setRadiusIndex(global_idx);
   else if (picker_kind_ == PickTileZoom && tile_dl_) tile_dl_->setZoomIndex(global_idx);
+  else if (picker_kind_ == PickTheme) {
+    applyTheme(theme::Id(global_idx));
+    if (theme_changed_) theme_changed_(theme::key(theme::current()));
+    notify(theme::name(theme::current()));
+  }
   picker_kind_ = PickNone;
   dirty_ = true;
 }

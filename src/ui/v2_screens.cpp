@@ -1,3 +1,4 @@
+#include "ui/theme.h"
 // SPDX-License-Identifier: MIT
 #include "ui/v2_screens.h"
 
@@ -20,7 +21,7 @@ constexpr uint32_t kBg = 0x0D131C, kBar = 0x151F2B, kTile = 0x182330, kBorder = 
 constexpr uint32_t kWhite = 0xF8FAFC, kMuted = 0xA6B4C5, kBlue = 0x38BDF8, kGreen = 0x4ADE80;
 constexpr uint32_t kAmber = 0xFBBF24, kPurple = 0xC4B5FD, kRed = 0xEF4444;
 
-inline lv_color_t hex(uint32_t c) { return lv_color_hex(c); }
+inline lv_color_t hex(uint32_t c) { return lv_color_hex(dm::theme::map(c)); }
 
 lv_color_t* allocCanvas(size_t pixels) {
 #ifdef ARDUINO

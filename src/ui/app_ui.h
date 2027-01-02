@@ -38,6 +38,7 @@
 #include "ui/tile_dl_ui.h"
 #include "ui/tile_grid.h"
 #include "ui/v2_screens.h"
+#include "ui/theme.h"
 
 namespace dm {
 
@@ -112,6 +113,11 @@ class AppUi {
   };
   void setV2Callbacks(const V2Callbacks& cb) { v2_ = cb; }
   void setTileDlUi(TileDlUi* t) { tile_dl_ = t; }
+  // Theme (Settings > Screen > Theme). Persisted by main.cpp through the callback.
+  void openThemePicker();
+  void setThemeChangedFn(void (*f)(const char* key)) { theme_changed_ = f; }
+  void applyTheme(theme::Id id);
+  void recolorForTheme(theme::Id from);
   void openTileDl();
   struct HomeInfo {
     char node_name[32] = "";
@@ -210,6 +216,7 @@ class AppUi {
   Panel* maps_panel_ = nullptr;    // "Kortpakker" (kortets menu)
   Panel* wifi_panel_ = nullptr;    // Wi-Fi settings panel (shortcut from Download area)
   TileDlUi* tile_dl_ = nullptr;
+  void (*theme_changed_)(const char* key) = nullptr;
   V2Callbacks v2_;
   int more_sel_ = 0;
   int radios_sel_ = 0;
@@ -468,7 +475,7 @@ class AppUi {
   void handleGridTrackball(int step_x, int step_y, bool click);
   void handleGridTap(int hit);
 
-  enum PickerKind : uint8_t { PickNone, PickSettingsEnum, PickTileRadius, PickTileZoom };
+  enum PickerKind : uint8_t { PickNone, PickSettingsEnum, PickTileRadius, PickTileZoom, PickTheme };
   PickerKind picker_kind_ = PickNone;
   int picker_page_ = 0;
   int picker_slot_ = 0;

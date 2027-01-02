@@ -11,6 +11,12 @@
 #include "geo_text.h"
 #include "i18n.h"
 #include "ui/app_ui.h"
+#include "ui/theme.h"
+static lv_color_t themeHex(uint32_t c) { return lv_color_hex(dm::theme::map(c)); }
+static lv_color_t themeBlack() { return lv_color_hex(dm::theme::map(0x000000)); }
+static lv_color_t themeWhite() { return lv_color_hex(dm::theme::map(0xFFFFFF)); }
+#include "ui/logo/task_deck_logo.h"
+
 #include "net/detector_mgr.h"
 #include "net/rf_scanner.h"
 #include "ui/contact_colors.h"
@@ -42,6 +48,7 @@ constexpr int kPRowH = 18;              // subscreen panel rows
 constexpr int kPTitleH = 18;             // the subscreen's title bar
 
 lv_color_t c565(uint16_t v) {
+  v = dm::theme::map565(v);
   return lv_color_make(uint8_t(((v >> 11) & 0x1F) * 255 / 31), uint8_t(((v >> 5) & 0x3F) * 255 / 63),
                        uint8_t((v & 0x1F) * 255 / 31));
 }
@@ -196,7 +203,8 @@ struct AppUi::LvChat {
   int nlocs = 0;
   lv_obj_t* mcross[4] = {};    // crosshair in the middle of the map when it does not follow GPS (4 lines)
   lv_obj_t* mempty = nullptr;  // no maps on SD
-  lv_obj_t* pqr = nullptr;      // QR code (Panel::qrText): small to the right of the list, large on the left
+  lv_obj_t* pqr = nullptr;
+  lv_obj_t* about_logo = nullptr;      // QR code (Panel::qrText): small to the right of the list, large on the left
   int pqr_size = 0;
   char pqr_text[320] = "";      // the bug report's issue link is up to 287 characters
 };
@@ -206,7 +214,7 @@ void AppUi::lvBuildChat() {
   lvc_ = c;
   c->scr = lv_obj_create(nullptr);
   noStyle(c->scr);
-  lv_obj_set_style_bg_color(c->scr, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(c->scr, themeBlack(), 0);
   lv_obj_set_flex_flow(c->scr, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(c->scr, 0, 0);
 
@@ -219,9 +227,9 @@ void AppUi::lvBuildChat() {
   c->home_btn = lv_label_create(c->tabs);
   lv_obj_set_size(c->home_btn, kHomeBtnW, kTabH);
   lv_obj_set_style_text_align(c->home_btn, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_color(c->home_btn, lv_color_black(), 0);
+  lv_obj_set_style_text_color(c->home_btn, themeBlack(), 0);
   lv_obj_set_style_text_font(c->home_btn, &dm_font_14, 0);
-  lv_obj_set_style_bg_color(c->home_btn, lv_color_hex(0x0284C7), 0);
+  lv_obj_set_style_bg_color(c->home_btn, themeHex(0x0284C7), 0);
   lv_obj_set_style_bg_opa(c->home_btn, LV_OPA_30, 0);
   lv_label_set_text(c->home_btn, LV_SYMBOL_HOME);
   for (int i = 0; i < AppUi::kTabs; ++i) {
@@ -229,11 +237,11 @@ void AppUi::lvBuildChat() {
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_height(t, kTabH);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(t, lv_color_black(), 0);
+    lv_obj_set_style_text_color(t, themeBlack(), 0);
     lv_obj_set_style_text_font(t, &dm_font_14, 0);
     lv_obj_set_style_pad_top(t, 0, 0);
     lv_obj_set_style_border_side(t, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(t, lv_color_black(), 0);
+    lv_obj_set_style_border_color(t, themeBlack(), 0);
     lv_obj_set_style_border_width(t, 3, 0);  // all tabs: the same text position
     c->tab[i] = t;
   }
@@ -247,9 +255,9 @@ void AppUi::lvBuildChat() {
   lv_obj_align(c->battl, LV_ALIGN_LEFT_MID, 2, 0);
   lv_obj_set_style_text_font(c->battl, &dm_font_12, 0);
   lv_obj_set_style_text_align(c->battl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_color(c->battl, lv_color_black(), 0);
+  lv_obj_set_style_text_color(c->battl, themeBlack(), 0);
   lv_obj_set_style_border_width(c->battl, 1, 0);
-  lv_obj_set_style_border_color(c->battl, lv_color_black(), 0);
+  lv_obj_set_style_border_color(c->battl, themeBlack(), 0);
   lv_obj_set_style_radius(c->battl, 3, 0);
   lv_obj_set_style_bg_color(c->battl, c565(color::Red), 0);
   lv_obj_set_style_bg_opa(c->battl, LV_OPA_TRANSP, 0);
@@ -258,7 +266,7 @@ void AppUi::lvBuildChat() {
   noStyle(nub);
   lv_obj_set_size(nub, 3, 7);
   lv_obj_align(nub, LV_ALIGN_LEFT_MID, 34, 0);
-  lv_obj_set_style_bg_color(nub, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(nub, themeBlack(), 0);
   lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, 0);
 
   // The conversation's name (or a short message such as "sent").
@@ -277,7 +285,7 @@ void AppUi::lvBuildChat() {
   lv_obj_add_flag(c->list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_width(c->list, kW);
   lv_obj_set_flex_grow(c->list, 1);
-  lv_obj_set_style_bg_color(c->list, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(c->list, themeBlack(), 0);
   lv_obj_set_style_pad_hor(c->list, 5, 0);
   lv_obj_set_style_pad_ver(c->list, 4, 0);
   lv_obj_set_style_pad_row(c->list, 5, 0);
@@ -290,7 +298,7 @@ void AppUi::lvBuildChat() {
   noStyle(c->ilist);
   lv_obj_set_width(c->ilist, kW);
   lv_obj_set_flex_grow(c->ilist, 1);
-  lv_obj_set_style_bg_color(c->ilist, lv_color_hex(0x0D131C), 0);
+  lv_obj_set_style_bg_color(c->ilist, themeHex(0x0D131C), 0);
   lv_obj_set_style_pad_all(c->ilist, 3, 0);
   lv_obj_set_style_pad_row(c->ilist, 3, 0);
   lv_obj_set_flex_flow(c->ilist, LV_FLEX_FLOW_COLUMN);
@@ -299,10 +307,10 @@ void AppUi::lvBuildChat() {
     noStyle(row);
     lv_obj_set_size(row, kW - 6, kIRowH - 3);
     lv_obj_set_style_radius(row, 7, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x182330), 0);
+    lv_obj_set_style_bg_color(row, themeHex(0x182330), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x2B3B4E), 0);
+    lv_obj_set_style_border_color(row, themeHex(0x2B3B4E), 0);
     c->itag[r] = lv_label_create(row);
     lv_obj_set_pos(c->itag[r], 6, 4);
     lv_obj_set_style_text_font(c->itag[r], &dm_font_12, 0);
@@ -338,7 +346,7 @@ void AppUi::lvBuildChat() {
   noStyle(c->clist);
   lv_obj_set_width(c->clist, kW);
   lv_obj_set_flex_grow(c->clist, 1);
-  lv_obj_set_style_bg_color(c->clist, lv_color_hex(0x0D131C), 0);
+  lv_obj_set_style_bg_color(c->clist, themeHex(0x0D131C), 0);
   lv_obj_set_style_pad_all(c->clist, 3, 0);
   lv_obj_set_style_pad_row(c->clist, 3, 0);
   lv_obj_set_flex_flow(c->clist, LV_FLEX_FLOW_COLUMN);
@@ -347,10 +355,10 @@ void AppUi::lvBuildChat() {
     noStyle(row);
     lv_obj_set_size(row, kW - 6, kCRowH - 3);
     lv_obj_set_style_radius(row, 7, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x182330), 0);
+    lv_obj_set_style_bg_color(row, themeHex(0x182330), 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x2B3B4E), 0);
+    lv_obj_set_style_border_color(row, themeHex(0x2B3B4E), 0);
     c->ctag[r] = lv_label_create(row);
     lv_obj_set_pos(c->ctag[r], 6, 4);
     lv_obj_set_style_text_font(c->ctag[r], &dm_font_12, 0);
@@ -386,7 +394,7 @@ void AppUi::lvBuildChat() {
   noStyle(c->klist);
   lv_obj_set_width(c->klist, kW);
   lv_obj_set_flex_grow(c->klist, 1);
-  lv_obj_set_style_bg_color(c->klist, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(c->klist, themeBlack(), 0);
   lv_obj_set_style_pad_top(c->klist, 2, 0);
   lv_obj_set_flex_flow(c->klist, LV_FLEX_FLOW_COLUMN);
   for (int r = 0; r < kKRows; ++r) {
@@ -426,7 +434,7 @@ void AppUi::lvBuildChat() {
   noStyle(c->sp);
   lv_obj_set_width(c->sp, kW);
   lv_obj_set_flex_grow(c->sp, 1);
-  lv_obj_set_style_bg_color(c->sp, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(c->sp, themeBlack(), 0);
   lv_obj_set_flex_flow(c->sp, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_top(c->sp, 2, 0);
   // The rows in a container with a fixed height, so the explanation and buttons always stay in the same
@@ -492,7 +500,7 @@ void AppUi::lvBuildChat() {
   noStyle(c->pp);
   lv_obj_set_width(c->pp, kW);
   lv_obj_set_flex_grow(c->pp, 1);
-  lv_obj_set_style_bg_color(c->pp, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(c->pp, themeBlack(), 0);
   lv_obj_set_flex_flow(c->pp, LV_FLEX_FLOW_COLUMN);
   {
     lv_obj_t* tb = lv_obj_create(c->pp);  // title on the left, time on the right
@@ -505,7 +513,7 @@ void AppUi::lvBuildChat() {
     lv_obj_set_flex_align(tb, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     c->ptitle = lv_label_create(tb);
     lv_obj_set_style_text_font(c->ptitle, &dm_font_14, 0);
-    lv_obj_set_style_text_color(c->ptitle, lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->ptitle, themeWhite(), 0);
     lv_obj_set_flex_grow(c->ptitle, 1);
     c->ptime = lv_label_create(tb);
     lv_obj_set_style_text_font(c->ptime, &dm_font_12, 0);
@@ -599,7 +607,7 @@ void AppUi::lvBuildChat() {
       lv_obj_set_pos(l, 0, 0);
       lv_obj_set_style_line_width(l, 3, 0);
       lv_obj_set_style_line_rounded(l, true, 0);
-      lv_obj_set_style_line_color(l, lv_color_hex(k == 0 ? 0xE00000 : 0x8020C0), 0);
+      lv_obj_set_style_line_color(l, themeHex(k == 0 ? 0xE00000 : 0x8020C0), 0);
       lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
       c->tline[k][s] = l;
     }
@@ -608,7 +616,7 @@ void AppUi::lvBuildChat() {
   lv_obj_add_flag(c->cnav, LV_OBJ_FLAG_IGNORE_LAYOUT);
   lv_obj_set_pos(c->cnav, 0, 0);
   lv_obj_set_style_line_width(c->cnav, 2, 0);
-  lv_obj_set_style_line_color(c->cnav, lv_color_hex(0xFFB000), 0);
+  lv_obj_set_style_line_color(c->cnav, themeHex(0xFFB000), 0);
   lv_obj_set_style_line_dash_width(c->cnav, 6, 0);
   lv_obj_set_style_line_dash_gap(c->cnav, 4, 0);
   lv_obj_add_flag(c->cnav, LV_OBJ_FLAG_HIDDEN);
@@ -617,7 +625,7 @@ void AppUi::lvBuildChat() {
   lv_obj_set_pos(c->harrow, 0, 0);
   lv_obj_set_style_line_width(c->harrow, 3, 0);
   lv_obj_set_style_line_rounded(c->harrow, true, 0);
-  lv_obj_set_style_line_color(c->harrow, lv_color_hex(0x0060FF), 0);
+  lv_obj_set_style_line_color(c->harrow, themeHex(0x0060FF), 0);
   lv_obj_add_flag(c->harrow, LV_OBJ_FLAG_HIDDEN);
   for (int i = 0; i < LvChat::kCacheMarks; ++i) {
     lv_obj_t* d = lv_obj_create(c->mp);
@@ -626,15 +634,15 @@ void AppUi::lvBuildChat() {
     lv_obj_set_size(d, 11, 11);
     lv_obj_set_style_radius(d, 2, 0);
     lv_obj_set_style_border_width(d, 2, 0);
-    lv_obj_set_style_border_color(d, lv_color_black(), 0);
+    lv_obj_set_style_border_color(d, themeBlack(), 0);
     lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
     lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
     c->cdot[i] = d;
     lv_obj_t* l = lv_label_create(c->mp);
     lv_obj_add_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_style_text_font(l, &dm_font_12, 0);
-    lv_obj_set_style_text_color(l, lv_color_black(), 0);
-    lv_obj_set_style_bg_color(l, lv_color_white(), 0);
+    lv_obj_set_style_text_color(l, themeBlack(), 0);
+    lv_obj_set_style_bg_color(l, themeWhite(), 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_70, 0);
     lv_obj_set_style_pad_hor(l, 2, 0);
     lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
@@ -647,13 +655,13 @@ void AppUi::lvBuildChat() {
     lv_obj_set_size(d, 10, 10);
     lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(d, 2, 0);
-    lv_obj_set_style_border_color(d, lv_color_white(), 0);
+    lv_obj_set_style_border_color(d, themeWhite(), 0);
     lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
     c->mdot[i] = d;
     lv_obj_t* l = lv_label_create(c->mp);
     lv_obj_add_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_style_text_font(l, &dm_font_12, 0);
-    lv_obj_set_style_bg_color(l, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(l, themeBlack(), 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_60, 0);
     lv_obj_set_style_pad_hor(l, 2, 0);
     lv_obj_set_style_radius(l, 3, 0);
@@ -664,8 +672,8 @@ void AppUi::lvBuildChat() {
     lv_obj_t* l = lv_label_create(c->mp);
     lv_obj_add_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_style_text_font(l, &dm_font_12, 0);
-    lv_obj_set_style_text_color(l, lv_color_white(), 0);
-    lv_obj_set_style_bg_color(l, lv_color_black(), 0);
+    lv_obj_set_style_text_color(l, themeWhite(), 0);
+    lv_obj_set_style_bg_color(l, themeBlack(), 0);
     lv_obj_set_style_bg_opa(l, LV_OPA_60, 0);
     lv_obj_set_style_pad_hor(l, 4, 0);
     lv_obj_set_style_pad_ver(l, 1, 0);
@@ -682,10 +690,10 @@ void AppUi::lvBuildChat() {
       lv_obj_add_flag(b, LV_OBJ_FLAG_IGNORE_LAYOUT);
       lv_obj_set_size(b, 36, 36);
       lv_obj_set_style_text_font(b, &dm_font_20, 0);
-      lv_obj_set_style_text_color(b, lv_color_white(), 0);
+      lv_obj_set_style_text_color(b, themeWhite(), 0);
       lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_set_style_pad_top(b, 7, 0);
-      lv_obj_set_style_bg_color(b, lv_color_black(), 0);
+      lv_obj_set_style_bg_color(b, themeBlack(), 0);
       lv_obj_set_style_bg_opa(b, LV_OPA_60, 0);
       lv_obj_set_style_radius(b, 8, 0);
       lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -6, 22 + i * 44);
@@ -704,7 +712,7 @@ void AppUi::lvBuildChat() {
         noStyle(r);
         lv_obj_add_flag(r, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_set_size(r, i < 2 ? kLen : 1, i < 2 ? 1 : kLen);
-        lv_obj_set_style_bg_color(r, lv_color_hex(0xD00000), 0);
+        lv_obj_set_style_bg_color(r, themeHex(0xD00000), 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
         lv_obj_set_pos(r, xs[i], ys[i]);
         lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
@@ -717,7 +725,7 @@ void AppUi::lvBuildChat() {
   lv_obj_set_width(c->mempty, kW - 30);
   lv_obj_align(c->mempty, LV_ALIGN_CENTER, 0, 0);
   lv_obj_set_style_text_font(c->mempty, &dm_font_14, 0);
-  lv_obj_set_style_text_color(c->mempty, lv_color_black(), 0);
+  lv_obj_set_style_text_color(c->mempty, themeBlack(), 0);
   lv_label_set_long_mode(c->mempty, LV_LABEL_LONG_WRAP);
   setText(c->mempty,
                     "No maps on the SD card.\n\nPut a .pmtiles file in /dualmesh/maps/ (e.g. with Settings > System > SD as USB drive). Map packs are made with tools/maps/make_map.py.");
@@ -734,7 +742,7 @@ void AppUi::lvBuildChat() {
   lv_obj_set_style_pad_column(c->varbar, 2, 0);
   for (int i = 0; i < KeyMap::kMaxVariants; ++i) {
     lv_obj_t* v = lv_label_create(c->varbar);
-    lv_obj_set_style_text_color(v, lv_color_black(), 0);
+    lv_obj_set_style_text_color(v, themeBlack(), 0);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(v, 18);
     c->var[i] = v;
@@ -810,7 +818,7 @@ void AppUi::lvBuildChat() {
   c->minfo = lv_label_create(c->menu);
   lv_obj_set_width(c->minfo, LV_PCT(100));
   lv_obj_set_style_text_font(c->minfo, &dm_font_12, 0);
-  lv_obj_set_style_text_color(c->minfo, lv_color_white(), 0);
+  lv_obj_set_style_text_color(c->minfo, themeWhite(), 0);
   lv_obj_set_style_pad_hor(c->minfo, 4, 0);
   lv_label_set_long_mode(c->minfo, LV_LABEL_LONG_WRAP);
   for (int i = 0; i < AppUi::kMenuMax; ++i) {
@@ -884,7 +892,7 @@ void AppUi::lvDrawMenu() {
     const bool sel = i == menu_sel_;  // the selection bar is light blue (as everywhere)
     lv_obj_set_style_bg_color(l, c565(color::Select), 0);
     lv_obj_set_style_bg_opa(l, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(l, sel ? lv_color_black() : lv_color_white(), 0);
+    lv_obj_set_style_text_color(l, sel ? themeBlack() : themeWhite(), 0);
   }
   if (menu_sel_ >= 0 && menu_sel_ < menu_n_) lv_obj_scroll_to_view(c->mitem[menu_sel_], LV_ANIM_OFF);
 }
@@ -1244,7 +1252,7 @@ void AppUi::lvDrawChat(bool force) {
     setRaw(c->battl, bt);
     const bool low = batt_pct_ <= 15;
     lv_obj_set_style_bg_opa(c->battl, low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(c->battl, low ? lv_color_white() : lv_color_black(), 0);
+    lv_obj_set_style_text_color(c->battl, low ? themeWhite() : themeBlack(), 0);
   }
   for (int i = 0; i < kTabs; ++i) {
     // Translate the name alone: "Channel*" is not a key, so the unread mark must be added afterwards.
@@ -1260,9 +1268,9 @@ void AppUi::lvDrawChat(bool force) {
     lv_obj_set_style_border_opa(c->tab[i], act ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     // The cursor in the tab bar: the active tab is inverted (black with the tab bar's color).
     const bool focus = act && tab_focus_;
-    lv_obj_set_style_bg_color(c->tab[i], lv_color_black(), 0);
+    lv_obj_set_style_bg_color(c->tab[i], themeBlack(), 0);
     lv_obj_set_style_bg_opa(c->tab[i], focus ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(c->tab[i], focus ? c565(bar) : sos ? lv_color_white() : lv_color_black(), 0);
+    lv_obj_set_style_text_color(c->tab[i], focus ? c565(bar) : sos ? themeWhite() : themeBlack(), 0);
   }
 
   // Title / short message.
@@ -1432,7 +1440,7 @@ void AppUi::lvDrawChat(bool force) {
   lv_obj_set_style_bg_color(c->title, c565(chans && kv.filter_sel && !tab_focus_ ? (kv.filter_edit ? color::Yellow : color::Select) : 0x2945), 0);
   if (chans) {
     setText(c->title, kv.filter);
-    lv_obj_set_style_text_color(c->title, kv.filter_sel && !tab_focus_ ? lv_color_black() : lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->title, kv.filter_sel && !tab_focus_ ? themeBlack() : themeWhite(), 0);
   } else if (note_[0]) {
     if (gearAllowed()) {  // the conversation's menu stays reachable while a short message shows
       char tn[sizeof(note_) + 8];
@@ -1449,7 +1457,7 @@ void AppUi::lvDrawChat(bool force) {
     if (u) snprintf(t, sizeof(t), "Crossmesh (MT + MC)  [%lu unread]", (unsigned long)u);
     else snprintf(t, sizeof(t), "Crossmesh (MT + MC)");
     setText(c->title, t);
-    lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->title, themeWhite(), 0);
   } else if (contacts) {
     char t[44];
     const char* hdr = contacts_nodes_mode_ ? "Nodes" : "Contacts";
@@ -1458,7 +1466,7 @@ void AppUi::lvDrawChat(bool force) {
     else
       snprintf(t, sizeof(t), "%s (%d)", hdr, n_contacts_);
     setText(c->title, t);
-    lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->title, themeWhite(), 0);
   } else {
     const char* t = store_ && store_->openTitle()[0] ? store_->openTitle() : "No conversation selected";
     if (std::strncmp(t, "DM ", 3) == 0) t += 3;  // DM: only the name of the one you are writing with
@@ -1468,7 +1476,7 @@ void AppUi::lvDrawChat(bool force) {
     else
       snprintf(tt, sizeof(tt), "%s", t);
     setText(c->title, tt);
-    lv_obj_set_style_text_color(c->title, lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->title, themeWhite(), 0);
   }
 
   // The content: channels, contacts or messages.
@@ -1503,7 +1511,7 @@ void AppUi::lvDrawChat(bool force) {
     else snprintf(in, sizeof(in), "%s", kv.input_text);
     if (kv.input) setRaw(c->input, in);  // the typed name/key
     else setText(c->input, in);
-    lv_obj_set_style_text_color(c->input, kv.input ? lv_color_white() : c565(color::Gray), 0);
+    lv_obj_set_style_text_color(c->input, kv.input ? themeWhite() : c565(color::Gray), 0);
   }
   if (force) lv_obj_invalidate(c->scr);
 }
@@ -1570,7 +1578,7 @@ void AppUi::lvDrawInbox() {
     const InboxItem& it = inbox_[i];
     const bool sel = (i == inbox_sel_) && !tab_focus_;
     setRaw(c->itag[r], it.is_mc ? "MC" : "MT");
-    lv_obj_set_style_bg_color(c->itag[r], lv_color_hex(it.is_mc ? 0x0C4A6E : 0x14532D), 0);
+    lv_obj_set_style_bg_color(c->itag[r], themeHex(it.is_mc ? 0x0C4A6E : 0x14532D), 0);
     lv_obj_set_style_bg_opa(c->itag[r], LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(c->itag[r], c565(netColor(it.is_mc)), 0);
 
@@ -1580,18 +1588,18 @@ void AppUi::lvDrawInbox() {
     if (it.unread > 0) snprintf(ub, sizeof(ub), "%lu", (unsigned long)(it.unread > 99 ? 99 : it.unread));
     setRaw(c->ibadge[r], ub);
     if (it.unread > 0) {
-      lv_obj_set_style_bg_color(c->ibadge[r], lv_color_hex(0xFACC15), 0);
+      lv_obj_set_style_bg_color(c->ibadge[r], themeHex(0xFACC15), 0);
       lv_obj_set_style_bg_opa(c->ibadge[r], LV_OPA_COVER, 0);
-      lv_obj_set_style_text_color(c->ibadge[r], lv_color_black(), 0);
+      lv_obj_set_style_text_color(c->ibadge[r], themeBlack(), 0);
     } else {
       lv_obj_set_style_bg_opa(c->ibadge[r], LV_OPA_TRANSP, 0);
     }
 
-    lv_obj_set_style_bg_color(c->irow[r], lv_color_hex(sel ? 0x223449 : 0x182330), 0);
-    lv_obj_set_style_border_color(c->irow[r], lv_color_hex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
+    lv_obj_set_style_bg_color(c->irow[r], themeHex(sel ? 0x223449 : 0x182330), 0);
+    lv_obj_set_style_border_color(c->irow[r], themeHex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
     lv_obj_set_style_border_width(c->irow[r], sel ? 2 : 1, 0);
-    lv_obj_set_style_text_color(c->iname[r], lv_color_hex(0xF8FAFC), 0);
-    lv_obj_set_style_text_color(c->iprev[r], lv_color_hex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
+    lv_obj_set_style_text_color(c->iname[r], themeHex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(c->iprev[r], themeHex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
   }
 }
 
@@ -1659,18 +1667,18 @@ void AppUi::lvDrawContacts() {
     // Meshtastic green); idea from a contributor's fork, 12 Dec 2026.
     const bool mc = i < n_contacts_;
     setRaw(c->ctag[r], mc ? "MC" : "MT");
-    lv_obj_set_style_bg_color(c->ctag[r], lv_color_hex(mc ? 0x0C4A6E : 0x14532D), 0);
+    lv_obj_set_style_bg_color(c->ctag[r], themeHex(mc ? 0x0C4A6E : 0x14532D), 0);
     lv_obj_set_style_bg_opa(c->ctag[r], LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(c->ctag[r], c565(netColor(mc)), 0);
-    lv_obj_set_style_bg_color(c->crow[r], lv_color_hex(sel ? 0x223449 : 0x182330), 0);
-    lv_obj_set_style_border_color(c->crow[r], lv_color_hex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
+    lv_obj_set_style_bg_color(c->crow[r], themeHex(sel ? 0x223449 : 0x182330), 0);
+    lv_obj_set_style_border_color(c->crow[r], themeHex(sel ? 0x38BDF8 : 0x2B3B4E), 0);
     lv_obj_set_style_border_width(c->crow[r], sel ? 2 : 1, 0);
-    lv_obj_set_style_text_color(c->cname[r], lv_color_hex(0xF8FAFC), 0);
-    lv_obj_set_style_text_color(c->cinfo[r], lv_color_hex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
+    lv_obj_set_style_text_color(c->cname[r], themeHex(0xF8FAFC), 0);
+    lv_obj_set_style_text_color(c->cinfo[r], themeHex(sel ? 0xCBD5E1 : 0x94A3B8), 0);
     if (u) {
-      lv_obj_set_style_bg_color(c->cbadge[r], lv_color_hex(0xFACC15), 0);
+      lv_obj_set_style_bg_color(c->cbadge[r], themeHex(0xFACC15), 0);
       lv_obj_set_style_bg_opa(c->cbadge[r], LV_OPA_COVER, 0);
-      lv_obj_set_style_text_color(c->cbadge[r], lv_color_black(), 0);
+      lv_obj_set_style_text_color(c->cbadge[r], themeBlack(), 0);
     } else {
       lv_obj_set_style_bg_opa(c->cbadge[r], LV_OPA_TRANSP, 0);
     }
@@ -1711,11 +1719,11 @@ void AppUi::lvDrawChannels(const ChannelsUi::View& v) {
     lv_obj_set_style_bg_color(c->krow[r], c565(bg), 0);
     lv_obj_set_style_bg_opa(c->krow[r], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_left(c->krow[r], w.add ? 29 : 5, 0);
-    lv_obj_set_style_text_color(c->knet[r], sel ? lv_color_black()
+    lv_obj_set_style_text_color(c->knet[r], sel ? themeBlack()
                                                 : c565(w.net[0] ? netColor(w.net[1] == 'C') : color::Gray), 0);
-    lv_obj_set_style_text_color(c->kname[r], sel ? lv_color_black() : c565(w.fg), 0);
-    lv_obj_set_style_text_color(c->kunread[r], sel ? lv_color_black() : c565(color::Yellow), 0);
-    lv_obj_set_style_text_color(c->kinfo[r], sel ? lv_color_black() : c565(color::Gray), 0);
+    lv_obj_set_style_text_color(c->kname[r], sel ? themeBlack() : c565(w.fg), 0);
+    lv_obj_set_style_text_color(c->kunread[r], sel ? themeBlack() : c565(color::Yellow), 0);
+    lv_obj_set_style_text_color(c->kinfo[r], sel ? themeBlack() : c565(color::Gray), 0);
   }
   setText(c->kdetail, v.detail);
   lv_obj_set_style_text_color(c->kdetail, c565(v.detail_fg), 0);
@@ -1784,7 +1792,7 @@ void AppUi::lvDrawSettings() {
     const bool sel = (b == 0 ? v.save_sel : v.cancel_sel) && !tab_focus_;
     lv_obj_set_style_bg_opa(c->sbtn[b], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(c->sbtn[b], c565(sel ? color::Select : (v.changed ? color::White : color::Gray)), 0);
-    lv_obj_set_style_text_color(c->sbtn[b], sel ? lv_color_black() : c565(v.changed ? color::White : color::Gray), 0);
+    lv_obj_set_style_text_color(c->sbtn[b], sel ? themeBlack() : c565(v.changed ? color::White : color::Gray), 0);
   }
 }
 
@@ -1821,13 +1829,31 @@ void AppUi::lvDrawPanel() {
   }
   if (q && !c->pqr) {
     c->pqr = lv_qrcode_create(c->pp, qs, lv_color_black(), lv_color_white());
+    if (!c->about_logo && p && std::strcmp(p->title(), "About T.A.S.K. Deck") == 0) {
+      static lv_img_dsc_t logo;
+      logo.header.cf = LV_IMG_CF_TRUE_COLOR;
+      logo.header.always_zero = 0;
+      logo.header.w = TASK_LOGO_SMALL_W;
+      logo.header.h = TASK_LOGO_SMALL_H;
+      logo.data_size = sizeof(task_logo_small_map);
+      logo.data = task_logo_small_map;
+      c->about_logo = lv_img_create(c->pp);
+      lv_img_set_src(c->about_logo, &logo);
+      lv_obj_add_flag(c->about_logo, LV_OBJ_FLAG_IGNORE_LAYOUT);
+      lv_obj_align(c->about_logo, LV_ALIGN_BOTTOM_RIGHT, -8, -22);
+    }
     c->pqr_size = qs;
     c->pqr_text[0] = '\0';
     lv_obj_add_flag(c->pqr, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_set_style_border_color(c->pqr, lv_color_white(), 0);
+    lv_obj_set_style_border_color(c->pqr, themeWhite(), 0);
     lv_obj_set_style_border_width(c->pqr, big ? 4 : 3, 0);
     if (big) lv_obj_align(c->pqr, LV_ALIGN_TOP_LEFT, 0, 1);
     else lv_obj_align(c->pqr, LV_ALIGN_TOP_RIGHT, -5, kPTitleH + 17 + 16 + 2);  // ud for listen
+  }
+  if (c->about_logo) {
+    const bool about = p && std::strcmp(p->title(), "About T.A.S.K. Deck") == 0;
+    if (about) lv_obj_clear_flag(c->about_logo, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(c->about_logo, LV_OBJ_FLAG_HIDDEN);
   }
   if (q && std::strcmp(q, c->pqr_text) != 0) {
     snprintf(c->pqr_text, sizeof(c->pqr_text), "%s", q);
@@ -1895,7 +1921,7 @@ void AppUi::lvDrawPanel() {
     snprintf(t, sizeof(t), "> %s", v.input_text);
     setText(c->pbottom, t);
     lv_obj_set_style_bg_opa(c->pbottom, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_color(c->pbottom, lv_color_black(), 0);
+    lv_obj_set_style_text_color(c->pbottom, themeBlack(), 0);
   } else {
     setText(c->pbottom, v.hint);
     lv_obj_set_style_bg_opa(c->pbottom, LV_OPA_TRANSP, 0);
@@ -2011,7 +2037,7 @@ void AppUi::lvDrawMap() {
         ++shown_c;
         const uint16_t col = g.found == 1 ? color::Gray : Caches::typeColor(g.type);
         lv_obj_set_style_bg_color(d, c565(col), 0);
-        lv_obj_set_style_border_color(d, i == tgt ? lv_color_hex(0xFFB000) : lv_color_black(), 0);
+        lv_obj_set_style_border_color(d, i == tgt ? themeHex(0xFFB000) : themeBlack(), 0);
         lv_obj_set_pos(d, int(x) - 5, int(y) - 5);
         lv_obj_clear_flag(d, LV_OBJ_FLAG_HIDDEN);
         if (map_->zoom() >= 14 || i == tgt) {
@@ -2163,7 +2189,7 @@ void AppUi::lvDrawBottom() {
       lv_obj_set_style_bg_opa(v, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
       lv_obj_set_style_radius(v, sel ? 6 : 0, 0);
       lv_obj_set_style_border_width(v, sel ? 2 : 0, 0);
-      lv_obj_set_style_border_color(v, lv_color_black(), 0);
+      lv_obj_set_style_border_color(v, themeBlack(), 0);
       lv_obj_set_style_pad_ver(v, sel ? 2 : 0, 0);
     }
     c->nvar = ov_n_;
@@ -2199,7 +2225,7 @@ void AppUi::lvDrawBottom() {
   char in[sizeof(in_) + 48];
   if (typing_) {
     snprintf(in, sizeof(in), "%s%s: %s_", tgt_ == TgtMcDm ? "DM " : "", tgt_name_, in_);
-    lv_obj_set_style_text_color(c->input, lv_color_white(), 0);
+    lv_obj_set_style_text_color(c->input, themeWhite(), 0);
     setRaw(c->input, in);  // the typed text and the conversation's name
     return;
   } else if (scr_ == ScrContacts) {
@@ -2451,6 +2477,10 @@ bool AppUi::lvTap(int x, int y) {
     }
   }
   return true;
+}
+
+void AppUi::recolorForTheme(theme::Id from) {
+  if (lvc_ && lvc_->scr) theme::recolorTree(lvc_->scr, from);
 }
 
 }  // namespace dm

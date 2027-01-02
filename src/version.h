@@ -6,7 +6,7 @@
 #pragma once
 
 #define DM_PRODUCT_NAME "T.A.S.K. Deck"
-#define DM_FW_VERSION "3.0.0"
+#define DM_FW_VERSION "3.1.0"
 #ifndef DM_GIT_REV
 #define DM_GIT_REV "unknown"
 #endif

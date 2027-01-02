@@ -32,13 +32,17 @@
     .btnlink { display:inline-block; background:#1e293b; color:var(--fg); padding:9px 14px; border-radius:8px; border:1px solid #334155; font-weight:600; }
     esp-web-install-button { --esp-tools-button-color:#16a34a; --esp-tools-button-text-color:#ffffff; }
   </style>
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <meta property="og:title" content="T.A.S.K. Deck">
+  <meta property="og:image" content="https://ua2pants.github.io/task-deck/assets/task-logo-og.png">
+  <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
 <main>
   <div class="hero">
-    <img src="../assets/task-deck-logo.svg" alt="T.A.S.K. Deck logo">
+    <img src="../assets/task-logo.png" alt="T.A.S.K. Deck logo">
     <div>
-      <h1>T.A.S.K. Deck <span class="badge">v3.0.0</span></h1>
+      <h1>T.A.S.K. Deck <span class="badge">v3.1.0</span></h1>
       <p style="margin:0;color:var(--muted)">Dual-band Crossmesh (Meshtastic + MeshCore), 915 MHz &amp; Wi-Fi RF Scan, Passive BLE/Wi-Fi Detector &amp; Tracker, and US-by-State Offline Maps for LilyGo T-Deck Plus.</p>
     </div>
   </div>
@@ -49,11 +53,11 @@
     <ol>
       <li>Plug the LilyGo T-Deck Plus into your phone or computer with a USB-C <strong>data</strong> cable.</li>
       <li>Put the T-Deck Plus in download mode: <strong>hold the trackball button</strong>, press and release <strong>Reset</strong> (or switch power on), then release the trackball.</li>
-      <li>Tap <strong>Install T.A.S.K. Deck v3.0.0</strong> below and select the ESP32-S3 USB device.</li>
+      <li>Tap <strong>Install T.A.S.K. Deck v3.1.0</strong> below and select the ESP32-S3 USB device.</li>
     </ol>
     <p style="margin:14px 0 6px;">
-      <esp-web-install-button manifest="firmware/v3/manifest.json">
-        <button slot="activate" style="background:#16a34a;color:#fff;border:0;padding:12px 20px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">Install T.A.S.K. Deck v3.0.0</button>
+      <esp-web-install-button manifest="firmware/v3.1/manifest.json">
+        <button slot="activate" style="background:#16a34a;color:#fff;border:0;padding:12px 20px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">Install T.A.S.K. Deck v3.1.0</button>
         <span slot="unsupported" class="warn">Your browser does not support WebUSB/WebSerial. Use current Chrome on Android (USB-C) or desktop Chrome/Edge. iOS is not supported.</span>
       </esp-web-install-button>
     </p>
@@ -65,6 +69,11 @@
     <div class="gallery">
       <figure><img src="previews/preview_splash.png" alt="T.A.S.K. Deck boot splash"><figcaption>Boot Splash</figcaption></figure>
       <figure><img src="previews/preview_home.png" alt="Home screen with Crossmesh"><figcaption>Home (Crossmesh &amp; More)</figcaption></figure>
+      <figure><img src="previews/preview_home_neon.png" alt="Home in the Neon theme"><figcaption>Home: Neon</figcaption></figure>
+      <figure><img src="previews/preview_home_night.png" alt="Home in the Night Ops theme"><figcaption>Home: Night Ops</figcaption></figure>
+      <figure><img src="previews/preview_home_oled.png" alt="Home in the OLED Black theme"><figcaption>Home: OLED Black</figcaption></figure>
+      <figure><img src="previews/preview_home_classic.png" alt="Home in the Classic theme"><figcaption>Home: Classic</figcaption></figure>
+      <figure><img src="previews/preview_theme_picker.png" alt="Theme picker"><figcaption>Settings &gt; Screen &gt; Theme</figcaption></figure>
       <figure><img src="previews/preview_map_dl_menu.png" alt="Download Maps chooser"><figcaption>Map &gt; Download</figcaption></figure>
       <figure><img src="previews/preview_us_states.png" alt="US Maps by State picker"><figcaption>US Maps by State</figcaption></figure>
       <figure><img src="previews/preview_us_state_packs.png" alt="New York state packs"><figcaption>State Pack Downloader</figcaption></figure>
@@ -77,19 +86,19 @@
 
   <section>
     <h2>Flash with esptool instead</h2>
-    <p>Download <a href="firmware/v3/task-deck-tdeck-plus-v3-merged.bin">task-deck-tdeck-plus-v3-merged.bin</a>
-      (or from the <a href="https://github.com/ua2pants/task-deck/releases/tag/v3.0.0">v3.0.0 release</a>),
+    <p>Download <a href="firmware/v3.1/task-deck-tdeck-plus-v3.1-merged.bin">task-deck-tdeck-plus-v3.1-merged.bin</a>
+      (or from the <a href="https://github.com/ua2pants/task-deck/releases/tag/v3.1.0">v3.1.0 release</a>),
       put the T-Deck Plus in download mode as above, then run:</p>
-    <pre>esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 task-deck-tdeck-plus-v3-merged.bin</pre>
+    <pre>esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash -z 0x0 task-deck-tdeck-plus-v3.1-merged.bin</pre>
     <p class="note">On Windows the port is a COM port, e.g. <code>COM5</code>.</p>
     <table>
       <tr><th>Separate files</th><th>Offset</th></tr>
-      <tr><td><a href="firmware/v3/bootloader.bin">bootloader.bin</a></td><td>0x0</td></tr>
-      <tr><td><a href="firmware/v3/partitions.bin">partitions.bin</a></td><td>0x8000</td></tr>
-      <tr><td><a href="firmware/v3/boot_app0.bin">boot_app0.bin</a></td><td>0xe000</td></tr>
-      <tr><td><a href="firmware/v3/firmware.bin">firmware.bin</a></td><td>0x10000</td></tr>
+      <tr><td><a href="firmware/v3.1/bootloader.bin">bootloader.bin</a></td><td>0x0</td></tr>
+      <tr><td><a href="firmware/v3.1/partitions.bin">partitions.bin</a></td><td>0x8000</td></tr>
+      <tr><td><a href="firmware/v3.1/boot_app0.bin">boot_app0.bin</a></td><td>0xe000</td></tr>
+      <tr><td><a href="firmware/v3.1/firmware.bin">firmware.bin</a></td><td>0x10000</td></tr>
     </table>
-    <p class="note">SHA-256 sums: <a href="firmware/v3/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
+    <p class="note">SHA-256 sums: <a href="firmware/v3.1/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
   </section>
 
   <section>
