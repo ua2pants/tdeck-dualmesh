@@ -13,6 +13,9 @@ bool ready();
 void handle();
 void setRefreshPaused(bool on);
 bool refreshPaused();      // lv_timer_handler(): call often while LVGL owns the screen
+void showWifiTest(const char* headline, const char* detail, int kind);  // kind: 0 wait, 1 connected, 2 failed
+void hideWifiTest();
+bool wifiTestVisible();
 void invalidate();  // redraw the whole screen
 }  // namespace lvport
 }  // namespace dm

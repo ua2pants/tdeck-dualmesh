@@ -13,16 +13,45 @@
 #include "net/wifi_mgr.h"
 #include "wifi_scan_logic.h"
 #include "ui/status_display.h"
+#include "ui/lv/lv_port.h"
 #include "util/wall_clock.h"
 
 namespace dm {
 
+void WifiUi::dismissMinimal() {
+  lvport::hideWifiTest();
+  drawn_version_ = 0;
+  last_draw_ms_ = 0;
+}
+
+void WifiUi::requestMinimal() {
+  if (!wifi_) return;
+  input_ = 0;
+  input_hidden_ = false;
+  minimal_prompt_ = false;
+  in_buf_[0] = 0;
+  note_[0] = 0;
+  if (wifi_->hasMinimalCredentials()) {
+    if (run_minimal_) run_minimal_();
+  } else {
+    minimal_prompt_ = true;
+    input_ = 1;
+  }
+  drawn_version_ = ~wifi_->version();
+}
+
 void WifiUi::onOpen() {
+  dismissMinimal();
   sel_ = 0;
   top_ = 0;
   input_ = 0;
+  minimal_prompt_ = false;
   armed_ = -1;
   drawn_version_ = 0;
+  if (minimal_open_) {
+    minimal_open_ = false;
+    return;  // do not scan or import before the minimal test
+  }
   // If the screen is opened with WiFi on, a scan starts at once.
   if (wifi_) wifi_->importWifiFile();
   if (wifi_ && wifi_->enabled() && !wifi_->scanning()) wifi_->startScan();
@@ -44,6 +73,7 @@ bool WifiUi::needsRedraw() const {
 int WifiUi::collect(Item* out) const {
   int n = 0;
   out[n++] = {Toggle, 0};
+  if (wifi_) out[n++] = {Minimal, 0};
   if (!wifi_ || !wifi_->enabled()) return n;
   out[n++] = {Scan, 0};
   out[n++] = {Hidden, 0};
@@ -131,6 +161,10 @@ void WifiUi::view(PanelView& v, int rows) {
         snprintf(w.value, sizeof(w.value), "%s", wifi_->enabled() ? "ON" : "OFF");
         w.vfg = wifi_->enabled() ? color::Green : color::Gray;
         break;
+      case Minimal:
+        snprintf(w.label, sizeof(w.label), "Test connect (minimal)");
+        snprintf(w.value, sizeof(w.value), "plain WiFi.begin");
+        break;
       case Scan:
         snprintf(w.label, sizeof(w.label), "Scan for networks");
         snprintf(w.value, sizeof(w.value), "%s", wifi_->scanning() ? "scanning ..." : "");
@@ -174,7 +208,7 @@ void WifiUi::view(PanelView& v, int rows) {
       }
     }
   }
-  if (n == 1) {  // only "WiFi: OFF"
+  if (wifi_->enabled() == false) {  // WiFi off
     PanelRow& w = v.rows[v.nrows++];
     w.kind = PanelRow::Info;
     snprintf(w.label, sizeof(w.label), "Turn WiFi on to scan");
@@ -189,7 +223,7 @@ void WifiUi::view(PanelView& v, int rows) {
              armed_kind_ == 1 ? "Click again to disconnect" : "Backspace again to forget the network");
     v.note_fg = color::Yellow;
   } else if (input_ == 1) {
-    snprintf(v.note, sizeof(v.note), "Network name (SSID), hidden networks too:");
+    snprintf(v.note, sizeof(v.note), "%s", minimal_prompt_ ? "Minimal test: enter network name (SSID):" : "Network name (SSID), hidden networks too:");
     v.note_fg = color::Yellow;
   } else if (!input_ && wifi_->enabled() && !wifi_->scanning() && wifi_->scanAttempted() &&
              wifi_->lastScanResult() == WifiMgr::ScanResult::Empty) {
@@ -212,12 +246,14 @@ void WifiUi::view(PanelView& v, int rows) {
 }
 
 void WifiUi::tapRow(int i) {
+  if (lvport::wifiTestVisible()) { dismissMinimal(); return; }
   if (input_ || i < 0) return;
   sel_ = top_ + i;
   click();
 }
 
 void WifiUi::stepY(int dir) {
+  if (lvport::wifiTestVisible()) { dismissMinimal(); return; }
   if (input_) return;
   sel_ += dir;
   if (sel_ < 0) sel_ = 0;
@@ -226,6 +262,9 @@ void WifiUi::stepY(int dir) {
 
 void WifiUi::activate(const Item& it) {
   switch (it.type) {
+    case Minimal:
+      requestMinimal();
+      return;
     case Toggle:
       wifi_->setEnabled(!wifi_->enabled(), true);
       if (wifi_->enabled()) wifi_->startScan();
@@ -267,6 +306,7 @@ void WifiUi::activate(const Item& it) {
       const int k = wifi_->findKnown(ssid);
       if (k >= 0) {
         const WifiMgr::Known& kn = wifi_->known(k);
+        wifi_->rememberInput(kn.ssid, kn.pass, kn.hidden);
         wifi_->connect(kn.ssid, kn.pass, kn.hidden, false);
         note("Connecting to %.28s", ssid);
       } else if (it.type == Seen && !wifi_->net(it.idx).secure) {
@@ -285,6 +325,7 @@ void WifiUi::activate(const Item& it) {
 
 void WifiUi::click() {
   if (!wifi_) return;
+  if (lvport::wifiTestVisible()) { dismissMinimal(); return; }
   if (input_) {
     key('\r');
     return;
@@ -296,6 +337,7 @@ void WifiUi::click() {
 
 void WifiUi::key(char c) {
   if (!wifi_) return;
+  if (lvport::wifiTestVisible()) { dismissMinimal(); return; }
   const bool enter = c == '\r' || c == '\n';
   const bool bksp = c == 0x08 || c == 0x7F;
   if (input_) {
@@ -307,10 +349,18 @@ void WifiUi::key(char c) {
         in_buf_[0] = 0;
         input_ = 2;  // open hidden network: empty password + Enter
       } else {
-        wifi_->connect(in_ssid_, in_buf_, input_hidden_, true);
-        note("Connecting to %.28s", in_ssid_);
-        input_ = 0;
-        in_buf_[0] = 0;
+        if (minimal_prompt_) {
+          minimal_prompt_ = false;
+          wifi_->rememberInput(in_ssid_, in_buf_, false);
+          input_ = 0;
+          std::memset(in_buf_, 0, sizeof(in_buf_));
+          if (run_minimal_) run_minimal_();
+        } else {
+          wifi_->connect(in_ssid_, in_buf_, input_hidden_, true);
+          note("Connecting to %.28s", in_ssid_);
+          input_ = 0;
+          in_buf_[0] = 0;
+        }
       }
     } else if (bksp) {
       if (len) {
@@ -321,8 +371,10 @@ void WifiUi::key(char c) {
         in_buf_[l] = 0;
       } else {
         input_ = 0;  // empty Backspace undoes
+        minimal_prompt_ = false;
       }
-    } else if (uint8_t(c) >= 0x20 && len + 1 < sizeof(in_buf_)) {
+    } else if (uint8_t(c) >= 0x20 && len + 1 < sizeof(in_buf_) &&
+               !(minimal_prompt_ && input_ == 1 && len >= sizeof(in_ssid_) - 1)) {
       in_buf_[len] = c;
       in_buf_[len + 1] = 0;
     }

@@ -986,6 +986,7 @@ void AppUi::openMtDm(uint32_t num, bool show) {
 }
 
 void AppUi::openPanel(Panel* p) {
+  lvport::hideWifiTest();
   if (panel_) panel_->clearClose();
   panel_ = p;
   if (!p && menu_ && !menu_->changed()) menu_->load();  // the panel may have changed settings
@@ -998,6 +999,7 @@ void AppUi::openPanel(Panel* p) {
 }
 
 void AppUi::switchTo(Screen s) {
+  lvport::hideWifiTest();
   const Screen prev = scr_;
   if (prev != s) leaveV2Screen(prev, s);
   if (s != prev || s != ScrSettings) panel_ = nullptr;  // a panel belongs to its tab (Settings/Map)

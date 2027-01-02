@@ -20,8 +20,11 @@ class WifiMgr;
 
 class WifiUi : public Panel {
  public:
-  void begin(WifiMgr* w) { wifi_ = w; }
+  using RunMinimalFn = void (*)();
+  void begin(WifiMgr* w, RunMinimalFn run = nullptr) { wifi_ = w; run_minimal_ = run; }
   const char* title() const override { return "WiFi"; }
+  void prepareMinimalOpen() { minimal_open_ = true; }
+  void requestMinimal();
   void onOpen() override;
   void view(PanelView& v, int rows) override;
   void tapRow(int i) override;
@@ -31,18 +34,22 @@ class WifiUi : public Panel {
   bool needsRedraw() const override;
 
  private:
-  enum ItemType : uint8_t { Toggle, Scan, Hidden, Seen, KnownOnly, ScanMsg };
+  enum ItemType : uint8_t { Toggle, Scan, Hidden, Seen, KnownOnly, ScanMsg, Minimal };
   struct Item {
     ItemType type;
     int idx;
   };
-  static constexpr int kMaxItems = 3 + 24 + 8, kListTop = 4, kListRows = 9;
+  static constexpr int kMaxItems = 4 + 24 + 8, kListTop = 4, kListRows = 9;
   int collect(Item* out) const;
   void activate(const Item& it);
   void note(const char* fmt, ...);
   const char* itemSsid(const Item& it) const;
 
+  void dismissMinimal();
   WifiMgr* wifi_ = nullptr;
+  RunMinimalFn run_minimal_ = nullptr;
+  bool minimal_open_ = false;
+  bool minimal_prompt_ = false;
   int sel_ = 0, top_ = 0;
   uint32_t drawn_version_ = 0, last_draw_ms_ = 0;
   int armed_ = -1;  // item waiting for a second click/backspace

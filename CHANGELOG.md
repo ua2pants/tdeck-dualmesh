@@ -3,6 +3,16 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.3.1] - 2027-01-02
+
+### Fixed
+- Test connect (minimal) no longer requires a saved network. It uses the most recent manually entered or selected network kept in RAM, otherwise a saved network, and asks for the SSID and password if neither exists. The test is also available as the second row of the WiFi networks screen, including after a failed normal connect.
+
+### Changed
+- The minimal test restarts the Wi-Fi driver and uses the same plain connection as SquachWatch: default hostname, no protocol or coexistence changes, no PMF/SAE edits, persistent(false), and default auto reconnect. It waits up to 20 seconds while LoRa, SD writes and LVGL are paused, and logs heap and every Wi-Fi event with its reason.
+- The minimal test shows a full-screen result: "Connected" with the IP address, or "Failed (reason N)".
+- Rung 0 of the normal connect ladder no longer sets a hostname or changes the Wi-Fi protocol or coexistence. The firmware now keeps the Arduino default hostname instead of task-deck.
+
 ## [3.3.0] - 2027-01-02
 
 ### Removed

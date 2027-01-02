@@ -177,6 +177,9 @@ struct MtTxFrame {
 static QueueHandle_t g_mt_txq = nullptr;
 static TaskHandle_t g_radio_task = nullptr;
 static constexpr uint32_t kMtTxNotifyBit = 0x20000000u;
+static constexpr uint32_t kRadioTestPauseBit = 0x04000000u;
+static volatile bool g_radio_test_pause = false;
+static volatile bool g_radio_test_paused = false;
 static volatile int g_mt_profile = -1;
 static uint32_t g_mc_freq_hz = 0, g_mt_freq_hz = 0;  // for the noise floor (Sx1262Hal::noiseFloorDbm)
 // Networks turned on/off in Settings (meshcore_enabled / meshtastic_enabled; at least one; restart).
@@ -1039,6 +1042,14 @@ static void radioTask(void*) {
 
   for (;;) {
     uint32_t bits = 0;
+    // Minimal Wi-Fi test: pause only between operations, when the radio holds no SPI lock.
+    if (g_radio_test_pause) {
+      while (g_radio_test_pause) {
+        g_radio_test_paused = true;
+        vTaskDelay(pdMS_TO_TICKS(20));
+      }
+      g_radio_test_paused = false;
+    }
     // RF Scan 915 MHz mode: cleanly pause scheduler (no TX), sweep 902-928 MHz, resume immediately on stop or SOS.
     if (g_rf_scan.active915() && !g_sos) {
       if (!sched.paused()) {
@@ -1065,6 +1076,13 @@ static void radioTask(void*) {
         last_ms = millis();
         hal.sampleNoiseIdle();
       }
+    }
+    if (g_radio_test_pause) {
+      while (g_radio_test_pause) {
+        g_radio_test_paused = true;
+        vTaskDelay(pdMS_TO_TICKS(20));
+      }
+      g_radio_test_paused = false;
     }
     if (bits & 0x80000000u) hal.serviceTimer();
     if (bits & 0x1u) hal.serviceIrq();
@@ -2090,6 +2108,53 @@ static const char* onMenuCheck(const SettingsUi& ui) {
 }
 
 // Actions from the settings menu (run right after two clicks).
+
+static void runMinimalWifiTest() {
+  if (!g_wifi.hasMinimalCredentials()) return;
+  char detail[96];
+  dm::lvport::showWifiTest("Connecting...", "Up to 20 seconds", 0);
+  dm::DLOG.flush(true);
+
+  const bool radio = g_radio_task && g_ready;
+  bool paused = true;
+  if (radio) {
+    g_radio_test_paused = false;
+    g_radio_test_pause = true;
+    xTaskNotify(g_radio_task, kRadioTestPauseBit, eSetBits);
+    const uint32_t t0 = millis();
+    while (!g_radio_test_paused && uint32_t(millis() - t0) < 2000) delay(10);
+    paused = g_radio_test_paused;
+  }
+  if (!paused) {
+    g_radio_test_pause = false;
+    dm::DLOG.println("[WIFI] minimal test cancelled: LoRa radio task did not pause");
+    dm::lvport::showWifiTest("Failed (reason 0)", "LoRa radio did not pause", 2);
+    return;
+  }
+
+  dm::DLOG.setSdWritesPaused(true);
+  dm::lvport::setRefreshPaused(true);
+  dm::DLOG.println("[WIFI] minimal test: LoRa, SD log writes and LVGL paused");
+  g_wifi.startMinimalTest();
+  dm::DLOG.setSdWritesPaused(false);
+  dm::lvport::setRefreshPaused(false);
+  g_radio_test_pause = false;
+  if (radio) xTaskNotify(g_radio_task, kRadioTestPauseBit, eSetBits);
+  dm::DLOG.println("[WIFI] minimal test: LoRa, SD log and LVGL resumed");
+
+  if (g_wifi.minimalSucceeded()) {
+    char ip[20];
+    g_wifi.ipText(ip, sizeof(ip));
+    std::snprintf(detail, sizeof(detail), "%s\n%.32s", ip, g_wifi.ssid());
+    dm::lvport::showWifiTest("Connected", detail, 1);
+  } else {
+    std::snprintf(detail, sizeof(detail), "%.47s\n%.32s", g_wifi.lastError(), g_wifi.ssid());
+    dm::lvport::showWifiTest(g_wifi.minimalResult(), detail, 2);
+  }
+  g_wifi.finishMinimalTest();
+  dm::DLOG.flush(true);
+}
+
 static const char* onMenuAction(const char* key) {
   static char note[48];
   if (strcmp(key, ">advert_local") == 0 || strcmp(key, ">advert_flood") == 0) {
@@ -2131,16 +2196,9 @@ static const char* onMenuAction(const char* key) {
     return nullptr;
   }
   if (strcmp(key, ">wifi_min") == 0) {
-    if (g_radio_task) vTaskSuspend(g_radio_task);
-    dm::DLOG.setSdWritesPaused(true);
-    dm::lvport::setRefreshPaused(true);
-    g_wifi.startMinimalTest();
-    if (!g_wifi.minimalTest()) {
-      dm::DLOG.setSdWritesPaused(false);
-      dm::lvport::setRefreshPaused(false);
-      if (g_radio_task) vTaskResume(g_radio_task);
-    }
+    g_wifi_ui.prepareMinimalOpen();
     g_ui.openPanel(&g_wifi_ui);
+    g_wifi_ui.requestMinimal();
     return nullptr;
   }
   if (strcmp(key, ">profile_export") == 0 || strcmp(key, ">profile_import") == 0) {
@@ -3508,7 +3566,7 @@ void setup() {
     tf.priv = convIsPrivate;
     g_ui.setTestFns(tf);
   }
-  g_wifi_ui.begin(&g_wifi);
+  g_wifi_ui.begin(&g_wifi, runMinimalWifiTest);
   g_crypto_ui.begin(onCryptoUnlocked, onCryptoMode);
   g_nvs_ui.begin(restartSoon);
   g_colors_ui.begin(&g_mc_node);
@@ -3856,15 +3914,6 @@ void loop() {
     printStats();
   }
   g_wifi.tick();
-  static bool min_was = false;
-  if (g_wifi.minimalTest()) min_was = true;
-  else if (min_was) {
-    min_was = false;
-    dm::DLOG.setSdWritesPaused(false);
-    dm::lvport::setRefreshPaused(false);
-    if (g_radio_task) vTaskResume(g_radio_task);
-    dm::DLOG.println("[WIFI] minimal test: LoRa, SD log and LVGL resumed");
-  }
   g_mqtt.tick(g_wifi.state() == WifiMgr::State::Connected);
   g_mt_node.tick(millis());
   if (g_nets_started) {

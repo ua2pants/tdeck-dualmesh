@@ -78,8 +78,13 @@ class WifiMgr {
   void connect(const char* ssid, const char* pass, bool hidden, bool remember);
   const char* passSummary() const { return pass_summary_; }
   void importWifiFile();
+  void rememberInput(const char* ssid, const char* pass, bool hidden = false);
+  bool hasMinimalCredentials() const { return last_input_.ssid[0] || n_known_ || cur_ssid_[0]; }
   void startMinimalTest();
+  void finishMinimalTest();  // save a successful test after SD writes resume
   bool minimalTest() const { return minimal_test_; }
+  bool minimalSucceeded() const { return minimal_ok_; }
+  const char* minimalResult() const { return minimal_result_; }
   void disconnect();
   bool forget(const char* ssid);
   int knownCount() const { return n_known_; }
@@ -115,6 +120,10 @@ class WifiMgr {
   char cur_pass_[65] = "";
   char pass_summary_[96] = "";
   bool minimal_test_ = false;
+  Known last_input_ = {};     // latest manual entry or scan selection, RAM only
+  bool minimal_ok_ = false, minimal_save_ = false;
+  char minimal_result_[64] = "";
+  bool radio_pref_active_ = false;
   
   bool hs_retried_ = false;
   wifiladder::Ladder ladder_;

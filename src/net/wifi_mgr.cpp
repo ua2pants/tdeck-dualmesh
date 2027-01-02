@@ -34,6 +34,10 @@ volatile bool g_ntp_synced = false;
 // associated (so a missing IP can be told apart from a rejection).
 volatile uint16_t g_reason = 0;
 volatile bool g_associated = false;
+volatile bool g_log_all_events = false;
+volatile bool g_min_recording = false;
+volatile uint16_t g_min_reason = 0;
+volatile bool g_min_got_ip = false;
 
 void logWifiHeap(const char* step) {
   DLOG.printf("[WIFI] heap %s: internal free %u, largest %u, min %u\n", step,
@@ -43,15 +47,35 @@ void logWifiHeap(const char* step) {
 }
 
 void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
-  if (ev == ARDUINO_EVENT_WIFI_STA_START) logWifiHeap("STA_START");
-  else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) logWifiHeap("STA_CONNECTED");
-  else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) logWifiHeap("GOT_IP");
+  if (g_log_all_events && (ev <= ARDUINO_EVENT_WIFI_FTM_REPORT ||
+                           (ev >= ARDUINO_EVENT_WPS_ER_SUCCESS && ev <= ARDUINO_EVENT_WPS_ER_PBC_OVERLAP))) {
+    int reason = 0;
+    if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) reason = info.wifi_sta_disconnected.reason;
+    else if (ev == ARDUINO_EVENT_WIFI_SCAN_DONE) reason = int(info.wifi_scan_done.status);
+    else if (ev == ARDUINO_EVENT_WPS_ER_FAILED) reason = int(info.wps_fail_reason);
+    DLOG.printf("[WIFI] WIFI_EVENT %d %s reason %d, internal free %u, largest %u, min %u\n",
+                int(ev), WiFi.eventName(ev), reason,
+                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+                unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+    if (g_min_recording) {
+      if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        // Arduino's automatic retry disconnects locally (reason 8); keep the actual error if there was one.
+        if (reason != WIFI_REASON_ASSOC_LEAVE || g_min_reason == 0) g_min_reason = uint16_t(reason);
+      } else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) g_min_got_ip = true;
+    }
+  } else {
+    if (ev == ARDUINO_EVENT_WIFI_STA_START) logWifiHeap("STA_START");
+    else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) logWifiHeap("STA_CONNECTED");
+    else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) logWifiHeap("GOT_IP");
+  }
   if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
     g_reason = info.wifi_sta_disconnected.reason;
-    DLOG.printf("[WIFI] event disconnected reason %u, internal free %u, largest %u\n",
-                unsigned(g_reason),
-                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+    if (!g_log_all_events)
+      DLOG.printf("[WIFI] event disconnected reason %u, internal free %u, largest %u\n",
+                  unsigned(g_reason),
+                  unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                  unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
   }
   else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) g_associated = true;
 }
@@ -94,7 +118,7 @@ void WifiMgr::setEnabled(bool on, bool persist) {
   if (on == enabled_ && (on ? state_ != State::Off : state_ == State::Off)) return;
   enabled_ = on;
   if (on) {
-    WiFi.setHostname("task-deck");
+    // Keep the Arduino default hostname, as SquachWatch does.
     if (!wifiEnsureDriver("WiFi turned on", true)) {
       state_ = State::Failed;
       snprintf(err_, sizeof(err_), "Wi-Fi couldn't start: low memory");
@@ -269,8 +293,10 @@ void WifiMgr::rememberRung() {
 
 void WifiMgr::preferWifiRadio(bool on) {
   // Do not disable Wi-Fi modem sleep. ESP-IDF aborts in pm_set_sleep_type when
-  // modem sleep is turned off while Bluetooth is enabled. The detector starts
-  // the BLE controller even if phone Bluetooth is off (v3.2.4 connect crash).
+  // modem sleep is turned off while Bluetooth is enabled.
+  // Only fallback rungs change coexistence or protocol.
+  if (!on && !radio_pref_active_) return;
+  radio_pref_active_ = on;
   const esp_err_t coex = esp_coex_preference_set(on ? ESP_COEX_PREFER_WIFI : ESP_COEX_PREFER_BALANCE);
   if (coex != ESP_OK) DLOG.printf("[WIFI] coexistence preference: %s\n", esp_err_to_name(coex));
   if (on) {
@@ -472,8 +498,20 @@ static void describePassword(const char* pass, char* out, size_t n, char* classe
            len, letters, digits, symbols, caps);
 }
 
+void WifiMgr::rememberInput(const char* ssid, const char* pass, bool hidden) {
+  if (!ssid || !*ssid) return;
+  Known k{};
+  copyStr(k.ssid, sizeof(k.ssid), ssid);
+  copyStr(k.pass, sizeof(k.pass), pass);
+  k.hidden = hidden;
+  wipe(last_input_.pass, sizeof(last_input_.pass));
+  last_input_ = k;
+  wipe(k.pass, sizeof(k.pass));
+}
+
 void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool remember) {
   if (!ssid || !*ssid) return;
+  if (remember) rememberInput(ssid, pass, hidden);
   if (!enabled_) setEnabled(true, true);
   if (!wifiEnsureDriver("before Wi-Fi connect", true)) {
     state_ = State::Failed;
@@ -510,10 +548,8 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
   int preferred = 0;
   const int ki = findKnown(ssid);
   if (ki >= 0) preferred = known_[ki].rung;
-  ladder_.begin(minimal_test_ ? 0 : preferred);
+  ladder_.begin(preferred);
   ladder_try_ = 0;
-  if (!minimal_test_) preferWifiRadio(true);
-  else logWifiHeap("minimal plain connect");
   startStaConnect();
   state_ = State::Connecting;
   connect_ms_ = millis();
@@ -540,13 +576,16 @@ void WifiMgr::startStaConnect() {
                 ladder_try_, wifiladder::kRungs, rung, wifiladder::rungName(rung), cur_ssid_);
   }
   if (WiFi.getMode() != WIFI_STA && WiFi.getMode() != WIFI_AP_STA) WiFi.mode(WIFI_STA);
-  if (rung == 0 || minimal_test_) {
+  if (rung == 0) {
     // Plain path, same as SquachWatch: WiFi.begin(ssid, pass), no PMF/SAE edits.
+    // If an earlier fallback changed coexistence, restore the default balance.
+    if (radio_pref_active_) preferWifiRadio(false);
     logWifiHeap("before WiFi.begin");
     WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr);
     logWifiHeap("after WiFi.begin");
     return;
   }
+  if (!radio_pref_active_) preferWifiRadio(true);
   WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr, 0, nullptr, false);
   applyStaSecurity();
   const esp_err_t e = esp_wifi_connect();
@@ -922,15 +961,142 @@ void WifiMgr::importWifiFile() {
 }
 
 void WifiMgr::startMinimalTest() {
-  minimal_test_ = true;
-  DLOG.println("[WIFI] minimal test: plain WiFi.begin, LoRa task suspended, SD log writes and LVGL refresh paused");
-  logWifiHeap("minimal test start");
-  if (cur_ssid_[0]) connect(cur_ssid_, cur_pass_, false, false);
-  else if (n_known_) connect(known_[0].ssid, known_[0].pass, false, false);
-  else {
-    DLOG.println("[WIFI] minimal test: no network selected or saved");
-    minimal_test_ = false;
+  char ssid[33] = "";
+  char pass[65] = "";
+  bool hidden = false;
+  bool manual = false;
+  if (last_input_.ssid[0]) {
+    copyStr(ssid, sizeof(ssid), last_input_.ssid);
+    copyStr(pass, sizeof(pass), last_input_.pass);
+    hidden = last_input_.hidden;
+    manual = true;
+  } else if (n_known_) {
+    copyStr(ssid, sizeof(ssid), known_[0].ssid);
+    copyStr(pass, sizeof(pass), known_[0].pass);
+    hidden = known_[0].hidden;
+  } else if (cur_ssid_[0]) {
+    copyStr(ssid, sizeof(ssid), cur_ssid_);
+    copyStr(pass, sizeof(pass), cur_pass_);
+  } else {
+    copyStr(minimal_result_, sizeof(minimal_result_), "Failed (reason 0)");
+    DLOG.println("[WIFI] minimal test: no credentials");
+    return;
   }
+
+  minimal_test_ = true;
+  minimal_ok_ = false;
+  minimal_save_ = false;
+  minimal_result_[0] = 0;
+  // Cancel any normal connection attempt or scan bookkeeping without writing settings.
+  pending_save_ = false;
+  wipe(pending_.pass, sizeof(pending_.pass));
+  ladder_wait_ = false;
+  scanning_ = false;
+  scan_pending_ = false;
+  scan_user_ = false;
+  scan_for_auto_ = false;
+  auto_conn_ = false;
+  auto_left_ = 0;
+  if (ntp_started_) { sntp_stop(); ntp_started_ = false; }
+  enabled_ = true;
+
+  copyStr(cur_ssid_, sizeof(cur_ssid_), ssid);
+  copyStr(cur_pass_, sizeof(cur_pass_), pass);
+  err_[0] = 0;
+  state_ = State::Connecting;
+  {
+    char classes[65];
+    describePassword(pass, pass_summary_, sizeof(pass_summary_), classes, sizeof(classes));
+    DLOG.printf("[WIFI] minimal test: %s; SSID length %u; classes %s\n", pass_summary_, unsigned(strlen(ssid)), classes);
+  }
+  logWifiHeap("minimal test start");
+
+  g_log_all_events = true;
+  g_min_recording = false;
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);  // stop the previous attempt from reconnecting while the driver restarts
+  // Discard settings left by earlier ladder attempts (PMF/SAE, protocol) and any previous connection.
+  if (WiFi.getMode() != WIFI_OFF) {
+    WiFi.mode(WIFI_OFF);
+    delay(100);
+  }
+  WiFi.scanDelete();
+
+  WiFi.setScanMethod(WIFI_FAST_SCAN);  // Arduino default, used by SquachWatch
+  WiFi.setAutoReconnect(true);         // Arduino default
+  g_reason = 0;
+  g_min_reason = 0;
+  g_min_got_ip = false;
+  g_associated = false;
+  g_min_recording = true;
+
+  logWifiHeap("minimal before WiFi.mode");
+  const bool mode_ok = WiFi.mode(WIFI_STA);
+  wifiDriverState().started = mode_ok && WiFi.getMode() != WIFI_OFF;
+  wifiDriverState().low_mem = !wifiDriverState().started;
+  logWifiHeap("minimal before WiFi.begin");
+  wl_status_t st = WL_CONNECT_FAILED;
+  if (wifiDriverState().started) st = WiFi.begin(ssid, pass[0] ? pass : nullptr);
+  logWifiHeap("minimal after WiFi.begin");
+  DLOG.printf("[WIFI] minimal: mode ok %d, begin status %d, auto reconnect %d\n",
+              int(mode_ok), int(st), int(WiFi.getAutoReconnect()));
+
+  const uint32_t start = millis();
+  uint32_t next_log = start + 5000;
+  while (wifiDriverState().started && WiFi.status() != WL_CONNECTED &&
+         uint32_t(millis() - start) < kConnectTimeoutMs) {
+    delay(50);
+    if (int32_t(millis() - next_log) >= 0) {
+      logWifiHeap("minimal waiting");
+      next_log += 5000;
+    }
+  }
+  delay(20);  // let the final event log drain if status changed first
+  minimal_ok_ = WiFi.status() == WL_CONNECTED;
+  uint16_t reason = g_min_reason ? g_min_reason : g_reason;
+  g_min_recording = false;
+  logWifiHeap("minimal test end");
+
+  if (minimal_ok_) {
+    state_ = State::Connected;
+    snprintf(minimal_result_, sizeof(minimal_result_), "Connected");
+    const int ki = findKnown(ssid);
+    minimal_save_ = manual && (ki < 0 || strcmp(known_[ki].pass, pass) != 0);
+    if (minimal_save_) {
+      pending_ = last_input_;
+      pending_.rung = 0;
+    }
+    DLOG.printf("[WIFI] minimal test: Connected, IP %s, after %lu ms\n",
+                WiFi.localIP().toString().c_str(), (unsigned long)(millis() - start));
+  } else {
+    state_ = State::Failed;
+    snprintf(minimal_result_, sizeof(minimal_result_), "Failed (reason %u)", unsigned(reason));
+    failReason(err_, sizeof(err_));
+    if (!err_[0]) copyStr(err_, sizeof(err_), minimal_result_);
+    DLOG.printf("[WIFI] minimal test: %s, status %d, associated %d, after %lu ms\n",
+                minimal_result_, int(WiFi.status()), int(g_associated), (unsigned long)(millis() - start));
+  }
+
+  // Restore this firmware's normal management after the diagnostic.
+  WiFi.setAutoReconnect(false);
+  if (!minimal_ok_ && wifiDriverState().started) WiFi.disconnect(false);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  g_log_all_events = false;
+  minimal_test_ = false;
+  holdRadio(false);
+  wipe(pass, sizeof(pass));
+  ++version_;
+}
+
+void WifiMgr::finishMinimalTest() {
+  if (!minimal_ok_) return;
+  if (minimal_save_) {
+    pending_save_ = true;
+    storePending();
+    minimal_save_ = false;
+  }
+  rememberLast(cur_ssid_);
+  if (ntp_on_) startNtp();
 }
 
 }  // namespace dm
