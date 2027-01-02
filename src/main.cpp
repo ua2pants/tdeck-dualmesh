@@ -28,6 +28,7 @@
 #include "hal/speaker.h"
 #include "net/mqtt_bridge.h"
 #include "net/wifi_mgr.h"
+#include "net/wifi_driver.h"
 #include "presets_meshcore.h"
 #include "presets_meshtastic.h"
 #include "soc/usb_serial_jtag_struct.h"
@@ -106,8 +107,17 @@ static bool g_mc_started = false;
 static MsgStore g_msgs;   // messages for the UI (PSRAM)
 static Keyboard g_kb;
 static Trackball g_tb;
-static AppUi g_ui;
-static KeyMap g_km;      // special characters per key (keyboard layouts)
+// Large tables live in the 8 MB PSRAM so internal DRAM stays free for the Wi-Fi driver
+// (esp_wifi_init needs roughly 40-60 KB of contiguous internal RAM). PSRAM is ready
+// before global constructors run, same as McNode above.
+template <typename T>
+static T& psramObj() {
+  void* p = heap_caps_malloc(sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_malloc(sizeof(T), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  return *new (p) T();
+}
+static AppUi& g_ui = psramObj<AppUi>();
+static KeyMap& g_km = psramObj<KeyMap>();      // special characters per key (keyboard layouts)
 static Touch g_touch;
 static SettingsUi g_menu;  // the "Settings" tab
 static ChannelScan g_chan_scan;  // our Meshtastic channels
@@ -138,15 +148,15 @@ static WifiUi g_wifi_ui;
 static Gps g_gps;
 static GpsUi g_gps_ui;
 static dm::MapView g_map;  // kortet (fase 7)
-static dm::MapPoints g_map_points;  // shared locations on the map
+static dm::MapPoints& g_map_points = psramObj<dm::MapPoints>();  // shared locations on the map
 static dm::TrackLog g_track;        // spor (optagelse + vist spor)
 static dm::TracksUi g_tracks_ui;    // kortets menu > Gemte spor
 static dm::Caches g_caches;         // geocaches from /dualmesh/caches/*.gpx
 static dm::CachesUi g_caches_ui;    // kortets menu > Geocaches
 static dm::MapsUi g_maps_ui;        // kortets menu > Kortpakker
 static dm::TileDlUi g_tile_dl;
-static dm::RfScanner g_rf_scan;
-static dm::DetectorMgr g_det_mgr;
+static dm::RfScanner& g_rf_scan = psramObj<dm::RfScanner>();
+static dm::DetectorMgr& g_det_mgr = psramObj<dm::DetectorMgr>();
 static volatile int16_t g_mt_last_rssi = 0, g_mc_last_rssi = 0;
 static volatile int8_t g_mt_last_snr_q4 = 0, g_mc_last_snr_q4 = 0;
 static volatile bool g_mt_has_rx = false, g_mc_has_rx = false;
@@ -154,7 +164,7 @@ static bool g_ble_was_mc = false, g_ble_was_mt = false;
 static void homeInfo(dm::AppUi::HomeInfo& out);
 // Download from GitHub (Settings): keyboard layouts, languages, map packs and firmware updates.
 static dm::DownloadsUi g_dl_kbd, g_dl_lang, g_dl_maps;
-static dm::UsMapDl g_us_map_dl;
+static dm::UsMapDl& g_us_map_dl = psramObj<dm::UsMapDl>();
 static dm::OtaUi g_ota_ui;
 static int g_dl_test = 0;  // monitor G: 1 = katalog, 2 = version.txt
 // Meshtastic sending: loop -> queue -> radio task.
@@ -3255,6 +3265,7 @@ static void homeInfo(dm::AppUi::HomeInfo& out) {
 
 void setup() {
   Serial.begin(115200);
+  dm::logInternalHeap("boot");
   pinMode(pin::POWER_ON, OUTPUT);
   digitalWrite(pin::POWER_ON, HIGH);
   pinMode(pin::TFT_CS, OUTPUT);

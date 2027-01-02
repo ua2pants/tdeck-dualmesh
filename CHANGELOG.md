@@ -3,6 +3,15 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.2] - 2027-01-02
+
+### Fixed
+- **Wi-Fi scan failed every time** (esp_wifi_init 257, ESP_ERR_NO_MEM): the Wi-Fi driver could not allocate internal RAM, so the scan never started. v3.2.0 added the follower/detector tables, which raised static internal RAM from 63.5% (208,240 bytes, v3.1.0) to 70.7% (231,704 bytes, v3.2.1). The detector object grew by 13,928 bytes and two 4,096-byte ignore-list buffers were added.
+- The detector manager, UI, keyboard layouts, US map download state, RF Scan and shared map points, plus the detector ignore-list buffers, the keyboard layout read buffer and the Wi-Fi scan scratch buffers, now live in the 8 MB PSRAM. Static internal RAM is 48.4% (158,552 bytes).
+- The serial log prints internal free RAM and the largest free internal block at boot and before the Wi-Fi driver starts.
+- If the Wi-Fi driver still cannot start, the Wi-Fi screen says "Wi-Fi couldn't start: low memory". Background detector and RF Scan retries wait 60 s instead of retrying about every 5 s, and a user scan does not retry init in a tight loop.
+- v3.2.2 no longer changes the Wi-Fi country. The default already scans channels 1-13, which includes the US channels 1-11.
+
 ## [3.2.1] - 2027-01-02
 
 ### Fixed

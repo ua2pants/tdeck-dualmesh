@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/keymap.h"
+#include <esp_heap_caps.h>
 
 #include <cstdio>
 #include <cstring>
@@ -9,7 +10,7 @@
 namespace dm {
 
 // Read buffer for layouts from SD (one at a time; shared by begin and loadSymbols).
-static char g_buf[4096];
+static char* g_buf = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 
 bool KeyMap::readSd(const char* id, char* buf, int size) {
   char path[96];
@@ -69,7 +70,7 @@ bool KeyMap::loadText(const char* text) {
 void KeyMap::loadSymbols(bool sd_ok) {
   memset(sym_n_, 0, sizeof(sym_n_));
   const char* text = nullptr;
-  if (sd_ok && readSd("symbols", g_buf, sizeof(g_buf))) text = g_buf;
+  if (g_buf && sd_ok && readSd("symbols", g_buf, 4096)) text = g_buf;
   for (int i = 0; !text && i < kbd::kBuiltinCount; ++i)
     if (!strcmp(kbd::kBuiltin[i].id, "symbols")) text = kbd::kBuiltin[i].text;
   if (!text) return;
@@ -91,7 +92,7 @@ int KeyMap::begin(const char* active_csv, bool sd_ok) {
   for (char* id = strtok(ids, ", "); id; id = strtok(nullptr, ", ")) {
     bool ok = false;
     const char* src = "";
-    if (sd_ok && readSd(id, buf, sizeof(g_buf))) {
+    if (g_buf && sd_ok && readSd(id, buf, 4096)) {
       ok = loadText(buf);
       src = "SD";
     } else {

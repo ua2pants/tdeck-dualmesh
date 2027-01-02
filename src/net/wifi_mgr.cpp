@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "net/wifi_mgr.h"
+#include "net/wifi_driver.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -73,7 +74,13 @@ void WifiMgr::setEnabled(bool on, bool persist) {
   enabled_ = on;
   if (on) {
     WiFi.setHostname("task-deck");
-    WiFi.mode(WIFI_STA);
+    if (!wifiEnsureDriver("WiFi turned on", true)) {
+      state_ = State::Failed;
+      snprintf(err_, sizeof(err_), "Wi-Fi couldn't start: low memory");
+      DLOG.println("[WIFI] couldn't start: low memory");
+      ++version_;
+      return;
+    }
     applyRadioDefaults();
     state_ = State::Idle;
     // First auto attempt in 3 s (right after WIFI_STA a scan fails with -2).
@@ -159,21 +166,14 @@ bool WifiMgr::forget(const char* ssid) {
 
 // v3.2.1: US regulatory domain (channels 1-11) and Starlink-friendly WPA2/WPA3 settings.
 void WifiMgr::applyRadioDefaults() {
-  wifi_country_t c{};
-  std::memcpy(c.cc, "US", 3);
-  c.schan = 1;
-  c.nchan = 11;
-  c.max_tx_power = 78;
-  c.policy = WIFI_COUNTRY_POLICY_MANUAL;
-  const esp_err_t e = esp_wifi_set_country(&c);
+  // v3.2.2: no country change. The default country already scans channels 1-13, which
+  // covers the US channels 1-11.
   // Accept WPA/WPA2/WPA3 (threshold is a minimum; WPA3 and WPA2/WPA3 mixed are above WPA2).
   WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
-  // Scan every channel when connecting, so a network on any channel 1-11 is found.
+  // Scan every channel when connecting, so a network on any channel is found.
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  DLOG.printf("[WIFI] country US (channels 1-11), WPA/WPA2/WPA3 allowed (country set: %s)\n",
-              e == ESP_OK ? "ok" : esp_err_to_name(e));
+  WiFi.setAutoReconnect(false);
 }
-
 
 // WPA3-SAE / WPA2-WPA3 mixed (e.g. Starlink): PMF capable but not required, both SAE
 // password-element methods, no RSSI threshold, minimum security WPA (so WPA2, WPA3 and
@@ -202,33 +202,117 @@ void WifiMgr::releaseRadio() {
   holdRadio(false);
 }
 
-// One attempt to start the user scan. The radio is already held.
-bool WifiMgr::tryStartScan() {
-  // Make sure the station is on (scan needs STA mode).
-  const wifi_mode_t m = WiFi.getMode();
+void WifiMgr::setScanError(const char* step, esp_err_t e) {
+  snprintf(scan_err_, sizeof(scan_err_), "%s: %s", step, e == ESP_OK ? "failed" : esp_err_to_name(e));
+  DLOG.printf("[WIFI] scan error at %s: %s (0x%x)\n", step, e == ESP_OK ? "failed" : esp_err_to_name(e), unsigned(e));
+}
+
+// Put the radio in a state where a scan can start: STA started, sniffer off, no connect
+// attempt in progress, no other scan running.
+bool WifiMgr::prepareRadioForScan() {
+  holdRadio(true);  // detector/follower and RF Scan pause their Wi-Fi and BLE scans
+  wifi_mode_t m = WiFi.getMode();
+  DLOG.printf("[WIFI] scan prep: mode %d, status %d, state %d\n", int(m), int(WiFi.status()), int(state_));
   if (m != WIFI_STA && m != WIFI_AP_STA) {
-    WiFi.mode(WIFI_STA);
-    return false;  // give the driver a moment; retry shortly
+    const bool ok = wifiEnsureDriver("before Wi-Fi scan", true);
+    DLOG.printf("[WIFI] scan prep: WiFi.mode(STA) -> %s, mode now %d\n", ok ? "ok" : "FAILED", int(WiFi.getMode()));
+    if (!ok) {
+      snprintf(scan_err_, sizeof(scan_err_), "Wi-Fi couldn't start: low memory");
+      return false;
+    }
+    delay(100);
   }
-  // Sniffer mode left on by anything else would keep the radio on one channel.
   bool promisc = false;
-  if (esp_wifi_get_promiscuous(&promisc) == ESP_OK && promisc) {
-    esp_wifi_set_promiscuous(false);
-    DLOG.println("[WIFI] promiscuous mode was on - turned off for the network scan");
+  esp_err_t pe = esp_wifi_get_promiscuous(&promisc);
+  if (pe == ESP_OK && promisc) {
+    pe = esp_wifi_set_promiscuous(false);
+    DLOG.printf("[WIFI] scan prep: promiscuous was on, turned off: %s\n", esp_err_to_name(pe));
   }
-  const bool other_running = WiFi.scanComplete() == WIFI_SCAN_RUNNING;
-  if (other_running) {
-    // A scan from the detector or RF Scan is still running: stop it, retry shortly.
-    esp_wifi_scan_stop();
-    WiFi.scanDelete();
-    return false;
+  WiFi.setAutoReconnect(false);
+  // A connection attempt in progress makes esp_wifi_scan_start return ESP_ERR_WIFI_STATE.
+  if (WiFi.status() != WL_CONNECTED &&
+      (state_ == State::Connecting || WiFi.status() == WL_IDLE_STATUS)) {
+    DLOG.printf("[WIFI] scan prep: stopping connection attempt (status %d)\n", int(WiFi.status()));
+    WiFi.disconnect(false);
+    if (state_ == State::Connecting) state_ = State::Idle;
+    auto_conn_ = false;
+    delay(100);
+  }
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+    const esp_err_t se = esp_wifi_scan_stop();
+    DLOG.printf("[WIFI] scan prep: stopped another running scan: %s\n", esp_err_to_name(se));
+    delay(50);
   }
   WiFi.scanDelete();
-  // Async, active scan, hidden networks included (shown as "(hidden) ...").
-  // 500 ms per channel gives an Arduino timeout of 10 s.
-  const int ret = WiFi.scanNetworks(true, true, false, 500);
-  if (wifiscan::classifyStart(false, ret) != wifiscan::StartResult::Started) {
-    DLOG.printf("[WIFI] scan could not start (ret %d, status %d)\n", ret, int(WiFi.status()));
+  return true;
+}
+
+// Blocking scan used when the async scan cannot start or fails.
+bool WifiMgr::blockingScanFallback() {
+  DLOG.println("[WIFI] trying a blocking scan instead");
+  if (!prepareRadioForScan()) return false;
+  const uint32_t t0 = millis();
+  const int n = WiFi.scanNetworks(false, true, false, 300);
+  DLOG.printf("[WIFI] blocking scan returned %d after %lu ms\n", n, (unsigned long)(millis() - t0));
+  if (n < 0) {
+    snprintf(scan_err_, sizeof(scan_err_), "blocking scan failed (%d)", n);
+    return false;
+  }
+  static wifiscan::Ap* tmp = static_cast<wifiscan::Ap*>(heap_caps_calloc(kMaxNets, sizeof(wifiscan::Ap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!tmp) tmp = static_cast<wifiscan::Ap*>(heap_caps_calloc(kMaxNets, sizeof(wifiscan::Ap), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (!tmp) return false;
+  int nt = 0;
+  for (int i = 0; i < n; ++i) {
+    wifiscan::Ap e{};
+    const String ss = WiFi.SSID(i);
+    snprintf(e.ssid, sizeof(e.ssid), "%s", ss.c_str());
+    const uint8_t* bs = WiFi.BSSID(i);
+    if (bs) std::memcpy(e.bssid, bs, 6);
+    e.rssi = int8_t(WiFi.RSSI(i));
+    e.channel = uint8_t(WiFi.channel(i));
+    e.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    nt = wifiscan::insertAp(tmp, nt, kMaxNets, e);
+  }
+  n_nets_ = 0;
+  for (int i = 0; i < nt; ++i) {
+    Net& e = nets_[n_nets_++];
+    copyStr(e.ssid, sizeof(e.ssid), tmp[i].ssid);
+    std::memcpy(e.bssid, tmp[i].bssid, 6);
+    e.hidden_ap = tmp[i].hidden;
+    e.rssi = tmp[i].rssi;
+    e.channel = tmp[i].channel;
+    e.secure = tmp[i].secure;
+    e.known = !e.hidden_ap && findKnown(e.ssid) >= 0;
+  }
+  WiFi.scanDelete();
+  return true;
+}
+
+// One attempt to start the user scan. The radio is already held.
+bool WifiMgr::tryStartScan() {
+  if (!prepareRadioForScan()) return false;
+  // Probe with the IDF call first? No: Arduino starts it; on failure ask IDF why.
+  const int ret = WiFi.scanNetworks(true, true, false, 300);
+  DLOG.printf("[WIFI] async scan start returned %d (mode %d, status %d)\n", ret, int(WiFi.getMode()),
+              int(WiFi.status()));
+  if (ret != WIFI_SCAN_RUNNING && ret < 0) {
+    // Find out why: a second start attempt through IDF reports the esp_err_t.
+    wifi_scan_config_t cfg{};
+    cfg.show_hidden = true;
+    cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+    cfg.scan_time.active.min = 100;
+    cfg.scan_time.active.max = 300;
+    const esp_err_t e = esp_wifi_scan_start(&cfg, false);
+    last_start_err_ = e;
+    if (e == ESP_OK) {
+      // IDF started it even though Arduino reported failure: let it run and collect via events.
+      DLOG.println("[WIFI] IDF scan start succeeded after Arduino reported failure");
+      scanning_ = true;
+      scan_start_ms_ = millis();
+      return true;
+    }
+    esp_wifi_scan_stop();
+    setScanError("scan start", e);
     return false;
   }
   scanning_ = true;
@@ -253,6 +337,13 @@ void WifiMgr::startScan() {
   ++scan_attempts_;
   if (state_ != State::Connecting && tryStartScan()) {
     scan_pending_ = false;
+  } else if (wifiDriverLowMem()) {
+    scan_pending_ = false;
+    scan_user_ = false;
+    last_scan_ = ScanResult::Failed;
+    snprintf(scan_err_, sizeof(scan_err_), "Wi-Fi couldn't start: low memory");
+    holdRadio(false);
+    DLOG.println("[WIFI] couldn't start: low memory");
   } else {
     scan_pending_ = true;
     scan_retry_ms_ = millis() + wifiscan::kRetryGapMs;
@@ -274,6 +365,12 @@ void WifiMgr::finishScan(bool ok) {
 void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool remember) {
   if (!ssid || !*ssid) return;
   if (!enabled_) setEnabled(true, true);
+  if (!wifiEnsureDriver("before Wi-Fi connect", true)) {
+    state_ = State::Failed;
+    snprintf(err_, sizeof(err_), "Wi-Fi couldn't start: low memory");
+    ++version_;
+    return;
+  }
   holdRadio(true);  // exclusive radio while connecting
   // The network is saved only when the connection has succeeded (the user's requirement 17 Nov 2026): a wrong
   // password must not be saved, and an earlier saved, correct password is kept.
@@ -399,6 +496,9 @@ void WifiMgr::startNtp() {
 
 void WifiMgr::tick() {
   if (!enabled_) return;
+  // Driver failed for lack of internal RAM: do not retry init from the background.
+  // A user Scan calls wifiEnsureDriver(..., true) and may try again.
+  if (wifiDriverLowMem() && !scan_pending_ && !scanning_) return;
   const uint32_t now = millis();
   // Pending user scan: retry starting it (radio busy, connecting, or just switched on).
   if (scan_pending_ && int32_t(now - scan_retry_ms_) >= 0) {
@@ -407,12 +507,28 @@ void WifiMgr::tick() {
       state_ = State::Idle;
       auto_conn_ = false;
     }
-    if (state_ == State::Connecting) {
-      scan_retry_ms_ = now + wifiscan::kRetryGapMs;  // wait for the user's connect attempt
+    if (false) {
     } else {
       ++scan_attempts_;
-      if (tryStartScan()) {
+      if (wifiDriverLowMem()) {
         scan_pending_ = false;
+        n_nets_ = 0;
+        last_scan_ = ScanResult::Failed;
+        scan_user_ = false;
+        scan_for_auto_ = false;
+        snprintf(scan_err_, sizeof(scan_err_), "Wi-Fi couldn't start: low memory");
+        if (state_ != State::Connecting) holdRadio(false);
+        DLOG.println("[WIFI] couldn't start: low memory");
+      } else if (tryStartScan()) {
+        scan_pending_ = false;
+      } else if (!wifiscan::shouldRetry(scan_attempts_) && scan_user_ && blockingScanFallback()) {
+        scan_pending_ = false;
+        scan_user_ = false;
+        scan_for_auto_ = false;
+        scan_err_[0] = 0;
+        last_scan_ = n_nets_ ? ScanResult::Ok : ScanResult::Empty;
+        if (state_ != State::Connecting) holdRadio(false);
+        DLOG.printf("[WIFI] blocking scan found %d networks\n", n_nets_);
       } else if (!wifiscan::shouldRetry(scan_attempts_)) {
         scan_pending_ = false;
         n_nets_ = 0;
@@ -444,6 +560,7 @@ void WifiMgr::tick() {
       }
     } else if (p != wifiscan::Poll::Running) {
       const bool failed = p == wifiscan::Poll::Failed;
+      if (failed && scan_user_ && !scan_err_[0]) snprintf(scan_err_, sizeof(scan_err_), "scan did not finish");
       if (failed && scan_user_ && wifiscan::shouldRetry(scan_attempts_)) {
         // Failed user scan: try again instead of showing an empty list.
         scanning_ = false;
@@ -454,9 +571,19 @@ void WifiMgr::tick() {
         DLOG.printf("[WIFI] scan failed (ret %d), retrying (%d of %d)\n", n, scan_attempts_,
                     wifiscan::kMaxAttempts);
       } else {
-        static wifiscan::Ap tmp[kMaxNets];
+        if (failed && scan_user_ && blockingScanFallback()) {
+          scanning_ = false;
+          scan_user_ = false;
+          scan_err_[0] = 0;
+          last_scan_ = n_nets_ ? ScanResult::Ok : ScanResult::Empty;
+          if (state_ != State::Connecting) holdRadio(false);
+          ++version_;
+          DLOG.printf("[WIFI] blocking scan found %d networks\n", n_nets_);
+        } else {
+        static wifiscan::Ap* tmp = static_cast<wifiscan::Ap*>(heap_caps_calloc(kMaxNets, sizeof(wifiscan::Ap), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!tmp) tmp = static_cast<wifiscan::Ap*>(heap_caps_calloc(kMaxNets, sizeof(wifiscan::Ap), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         int nt = 0;
-        for (int i = 0; i < n && !failed; ++i) {
+        for (int i = 0; tmp && i < n && !failed; ++i) {
           wifiscan::Ap e{};
           const String ss = WiFi.SSID(i);
           snprintf(e.ssid, sizeof(e.ssid), "%s", ss.c_str());
@@ -490,6 +617,7 @@ void WifiMgr::tick() {
           if (failed) autoFailed("scan failed");
           else if ((state_ == State::Idle || state_ == State::Failed) && !autoConnect())
             autoFailed("no saved network nearby");
+        }
         }
       }
     }

@@ -17,6 +17,7 @@
 // so the time cannot be read from networks we are not connected to.
 // Runs in the loop() task.
 #pragma once
+#include <esp_err.h>
 #include <cstddef>
 #include <cstdint>
 
@@ -55,6 +56,8 @@ class WifiMgr {
   // Outcome of the latest user scan (for the WiFi screen messages).
   ScanResult lastScanResult() const { return last_scan_; }
   bool scanAttempted() const { return scan_attempted_; }
+  // Why the latest user scan failed, e.g. "ESP_ERR_WIFI_STATE" (empty if none).
+  const char* scanError() const { return scan_err_; }
   // The WiFi screen calls this when it closes: the detector / RF Scan get the radio back.
   void releaseRadio();
   // Called with true when a user scan or connect needs exclusive use of the 2.4 GHz radio,
@@ -100,6 +103,11 @@ class WifiMgr {
   void applyStaSecurity();
   void holdRadio(bool hold);
   bool tryStartScan();  // one attempt; false = could not start (retry later)
+  bool prepareRadioForScan();
+  void setScanError(const char* step, esp_err_t e);
+  bool blockingScanFallback();
+  char scan_err_[64] = "";
+  esp_err_t last_start_err_ = ESP_OK;
   void finishScan(bool ok);
   RadioHoldFn hold_fn_ = nullptr;
   bool radio_held_ = false;

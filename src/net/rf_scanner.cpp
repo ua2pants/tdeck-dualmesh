@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "hal/sx1262_hal.h"
 #include "storage/sd_log.h"
+#include "net/wifi_driver.h"
 
 namespace dm {
 
@@ -79,8 +80,7 @@ void RfScanner::startWifi() {
   paused_ = false;
   wifi_was_off_ = (WiFi.getMode() == WIFI_OFF);
   if (wifi_was_off_) {
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect(false, false);
+    if (wifiEnsureDriver("RF scan", false)) WiFi.disconnect(false, false);
   }
   wifi_scanning_ = false;
   wifi_next_ms_ = 0;
@@ -140,7 +140,9 @@ void RfScanner::tickWifi() {
   }
   if (now >= wifi_next_ms_) {
     // Async scan, show hidden SSIDs, passive=false, 100ms/ch
-    if (WiFi.scanNetworks(true, true, false, 100) == WIFI_SCAN_RUNNING) {
+    if (WiFi.getMode() == WIFI_OFF && !wifiEnsureDriver("RF scan", false)) {
+      wifi_next_ms_ = now + 60000;
+    } else if (WiFi.scanNetworks(true, true, false, 100) == WIFI_SCAN_RUNNING) {
       wifi_scanning_ = true;
     } else {
       wifi_next_ms_ = now + 1500;

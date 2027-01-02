@@ -7,6 +7,7 @@
 #include <BLEScan.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_heap_caps.h>
 #include <sys/stat.h>
 
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "hal/gps.h"
 #include "hal/speaker.h"
 #include "storage/sd_log.h"
+#include "net/wifi_driver.h"
 #include "storage/sd_store.h"
 #include "util/wall_clock.h"
 
@@ -195,14 +197,13 @@ void DetectorMgr::startHardwareScan() {
 
   wifi_was_off_ = (WiFi.getMode() == WIFI_OFF);
   if (wifi_was_off_ && !radio_hold_) {
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect(false, false);
+    if (wifiEnsureDriver("detector start", false)) WiFi.disconnect(false, false);
   }
   wifi_busy_ = false;
   next_wifi_ms_ = millis() + 400;
 
   // Never turn promiscuous (sniffer) mode on while the WiFi screen owns the radio.
-  if (!radio_hold_ && WiFi.status() != WL_CONNECTED) {
+  if (!radio_hold_ && WiFi.getMode() != WIFI_OFF && WiFi.status() != WL_CONNECTED) {
     wifi_promiscuous_filter_t flt{};
     flt.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
     esp_wifi_set_promiscuous_filter(&flt);
@@ -263,8 +264,7 @@ void DetectorMgr::setRadioHold(bool hold) {
     DLOG.println("[DETECT] radio held for the WiFi screen (WiFi/BLE scans paused, sniffer off)");
   } else {
     if (wifi_was_off_ && WiFi.getMode() == WIFI_OFF) {
-      WiFi.mode(WIFI_STA);
-      WiFi.disconnect(false, false);
+      if (wifiEnsureDriver("detector resume", false)) WiFi.disconnect(false, false);
     }
     if (!g_promisc_on && WiFi.status() != WL_CONNECTED && WiFi.getMode() != WIFI_OFF) {
       wifi_promiscuous_filter_t flt{};
@@ -285,8 +285,9 @@ void DetectorMgr::loadIgnores() {
   if (!sd_ || !sd_->mounted()) return;
   FILE* f = fopen("/sd/dualmesh/detector/my_devices.txt", "r");
   if (!f) return;
-  static char buf[4096];
-  const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+  static char* buf = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) return;
+  const size_t n = fread(buf, 1, 4095, f);
   fclose(f);
   buf[n] = 0;
   ignores_.parse(buf);
@@ -296,8 +297,9 @@ void DetectorMgr::loadIgnores() {
 void DetectorMgr::saveIgnores() {
   if (!sd_ || !sd_->mounted()) return;
   ensureDetDir();
-  static char buf[4096];
-  const size_t n = ignores_.serialize(buf, sizeof(buf));
+  static char* buf = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) return;
+  const size_t n = ignores_.serialize(buf, 4096);
   FILE* f = fopen("/sd/dualmesh/detector/my_devices.txt", "w");
   if (!f) return;
   if (n > 0) fwrite(buf, 1, n, f);
@@ -571,7 +573,11 @@ void DetectorMgr::tick() {
       next_wifi_ms_ = now + (tracking_ ? 3000u : (fast ? 5000u : 20000u));
     }
   } else if (now >= next_wifi_ms_) {
-    if (WiFi.scanNetworks(true, true, true, 90) == WIFI_SCAN_RUNNING) {
+    // Do not keep calling scanNetworks when the driver failed to start: that retries
+    // esp_wifi_init and logs ESP_ERR_NO_MEM about every 5 s.
+    if (WiFi.getMode() == WIFI_OFF && !wifiEnsureDriver("detector scan", false)) {
+      next_wifi_ms_ = now + 60000u;
+    } else if (WiFi.scanNetworks(true, true, true, 90) == WIFI_SCAN_RUNNING) {
       wifi_busy_ = true;
     } else {
       next_wifi_ms_ = now + 5000u;

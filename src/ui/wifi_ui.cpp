@@ -92,7 +92,8 @@ void WifiUi::view(PanelView& v, int rows) {
     v.status_fg = st == WS::Off ? color::Gray : color::White;
     if (wifi_->scanning()) snprintf(v.status2, sizeof(v.status2), "Scanning ...");
     else if (wifi_->scanAttempted() && wifi_->lastScanResult() == WifiMgr::ScanResult::Failed)
-      snprintf(v.status2, sizeof(v.status2), "Scan failed. Click Scan to retry.");
+      snprintf(v.status2, sizeof(v.status2), "%s",
+               wifi_->scanError()[0] ? wifi_->scanError() : "Scan failed. Click Scan to retry.");
     else if (wifi_->scanAttempted() && wifi_->lastScanResult() == WifiMgr::ScanResult::Empty)
       snprintf(v.status2, sizeof(v.status2), "No 2.4 GHz networks found");
   }
@@ -136,7 +137,8 @@ void WifiUi::view(PanelView& v, int rows) {
         break;
       case ScanMsg: {
         const bool failed = wifi_->lastScanResult() == WifiMgr::ScanResult::Failed;
-        snprintf(w.label, sizeof(w.label), "%s", failed ? "Scan failed - click to retry" : "No networks found - click to retry");
+        const char* fail = (failed && wifi_->scanError()[0]) ? wifi_->scanError() : "Scan failed - click to retry";
+        snprintf(w.label, sizeof(w.label), "%s", failed ? fail : "No networks found - click to retry");
         w.value[0] = 0;  // rows are reused between redraws: clear a stale value
         w.fg = failed ? color::Red : color::Yellow;
         break;
