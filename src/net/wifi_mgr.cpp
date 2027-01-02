@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <esp_sntp.h>
 #include <esp_wifi.h>
+#include <esp_heap_caps.h>
 #include <esp_coexist.h>
 
 #include "wifi_scan_logic.h"
@@ -34,8 +35,24 @@ volatile bool g_ntp_synced = false;
 volatile uint16_t g_reason = 0;
 volatile bool g_associated = false;
 
+void logWifiHeap(const char* step) {
+  DLOG.printf("[WIFI] heap %s: internal free %u, largest %u, min %u\n", step,
+              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+              unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+              unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+}
+
 void onWifiEvent(arduino_event_id_t ev, arduino_event_info_t info) {
-  if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) g_reason = info.wifi_sta_disconnected.reason;
+  if (ev == ARDUINO_EVENT_WIFI_STA_START) logWifiHeap("STA_START");
+  else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) logWifiHeap("STA_CONNECTED");
+  else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) logWifiHeap("GOT_IP");
+  if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    g_reason = info.wifi_sta_disconnected.reason;
+    DLOG.printf("[WIFI] event disconnected reason %u, internal free %u, largest %u\n",
+                unsigned(g_reason),
+                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+  }
   else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) g_associated = true;
 }
 
@@ -57,6 +74,7 @@ void WifiMgr::begin(SdStore* store) {
   WiFi.onEvent(onWifiEvent);
   load();
   applySettings();
+  importWifiFile();
   setEnabled(store_ && store_->getInt("wifi_enabled", 0) != 0, false);
 }
 
@@ -106,6 +124,7 @@ void WifiMgr::setEnabled(bool on, bool persist) {
     n_nets_ = 0;
     cur_ssid_[0] = 0;
     preferWifiRadio(false);
+      if (minimal_test_) { minimal_test_ = false; DLOG.println("[WIFI] minimal test finished"); }
     ladder_wait_ = false;
     holdRadio(false);
     DLOG.println("[WIFI] turned off");
@@ -434,6 +453,25 @@ void WifiMgr::finishScan(bool ok) {
   ++version_;
 }
 
+
+static void describePassword(const char* pass, char* out, size_t n, char* classes, size_t cn) {
+  int letters = 0, digits = 0, symbols = 0, caps = 0, len = 0;
+  size_t ci = 0;
+  for (const unsigned char* p = (const unsigned char*)(pass ? pass : ""); *p; ++p) {
+    ++len;
+    char cls = 's';
+    if (*p >= 'A' && *p <= 'Z') { ++letters; ++caps; cls = 'U'; }
+    else if (*p >= 'a' && *p <= 'z') { ++letters; cls = 'l'; }
+    else if (*p >= '0' && *p <= '9') { ++digits; cls = 'd'; }
+    else if (*p < 0x20 || *p >= 0x7f) { ++symbols; cls = '?'; }
+    else { ++symbols; cls = 's'; }
+    if (ci + 1 < cn) classes[ci++] = cls;
+  }
+  classes[ci] = 0;
+  snprintf(out, n, "Password: %d characters (%d letters, %d digits, %d symbols, %d capitals)",
+           len, letters, digits, symbols, caps);
+}
+
 void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool remember) {
   if (!ssid || !*ssid) return;
   if (!enabled_) setEnabled(true, true);
@@ -459,14 +497,23 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
   g_reason = 0;
   g_associated = false;
   copyStr(cur_pass_, sizeof(cur_pass_), pass);
+  {
+    char classes[65];
+    describePassword(cur_pass_, pass_summary_, sizeof(pass_summary_), classes, sizeof(classes));
+    DLOG.printf("[WIFI] %s; SSID length %u; classes %s\n", pass_summary_, unsigned(strlen(cur_ssid_)), classes);
+    DLOG.printf("[WIFI] heap before connect: internal free %u, largest %u\n",
+                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+  }
   hs_retried_ = false;
   ladder_wait_ = false;
   int preferred = 0;
   const int ki = findKnown(ssid);
   if (ki >= 0) preferred = known_[ki].rung;
-  ladder_.begin(preferred);
+  ladder_.begin(minimal_test_ ? 0 : preferred);
   ladder_try_ = 0;
-  preferWifiRadio(true);
+  if (!minimal_test_) preferWifiRadio(true);
+  else logWifiHeap("minimal plain connect");
   startStaConnect();
   state_ = State::Connecting;
   connect_ms_ = millis();
@@ -493,9 +540,11 @@ void WifiMgr::startStaConnect() {
                 ladder_try_, wifiladder::kRungs, rung, wifiladder::rungName(rung), cur_ssid_);
   }
   if (WiFi.getMode() != WIFI_STA && WiFi.getMode() != WIFI_AP_STA) WiFi.mode(WIFI_STA);
-  if (rung == 0) {
+  if (rung == 0 || minimal_test_) {
     // Plain path, same as SquachWatch: WiFi.begin(ssid, pass), no PMF/SAE edits.
+    logWifiHeap("before WiFi.begin");
     WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr);
+    logWifiHeap("after WiFi.begin");
     return;
   }
   WiFi.begin(cur_ssid_, cur_pass_[0] ? cur_pass_ : nullptr, 0, nullptr, false);
@@ -511,6 +560,7 @@ void WifiMgr::disconnect() {
   }
   WiFi.disconnect(false);
   preferWifiRadio(false);
+      if (minimal_test_) { minimal_test_ = false; DLOG.println("[WIFI] minimal test finished"); }
   ladder_wait_ = false;
   if (enabled_) state_ = State::Idle;
   holdRadio(false);
@@ -750,10 +800,11 @@ void WifiMgr::tick() {
       memLog("WiFi connected");
       if (ntp_on_) startNtp();
       preferWifiRadio(false);
+      if (minimal_test_) { minimal_test_ = false; DLOG.println("[WIFI] minimal test finished"); }
       if (!scanning_ && !scan_pending_) holdRadio(false);
     } else if (!ladder_wait_ && (int32_t(millis() - connect_ms_) > int32_t(kConnectTimeoutMs) || st == WL_CONNECT_FAILED)) {
       // (fresh clock: connect() may have stamped connect_ms_ after `now` in this call)
-      if ((wifiladder::shouldAdvance(g_reason) || g_reason == 0 || g_reason == 205) && ladder_.advance()) {
+      if (!minimal_test_ && (wifiladder::shouldAdvance(g_reason) || g_reason == 0 || g_reason == 205) && ladder_.advance()) {
         DLOG.printf("[WIFI] connect failed (reason %u) on try %d/%d, next rung %d (%s)\n",
                     unsigned(g_reason), ladder_try_, wifiladder::kRungs, ladder_.rung(),
                     wifiladder::rungName(ladder_.rung()));
@@ -775,6 +826,7 @@ void WifiMgr::tick() {
       ++version_;
       if (auto_conn_) autoFailed("could not connect");
       preferWifiRadio(false);
+      if (minimal_test_) { minimal_test_ = false; DLOG.println("[WIFI] minimal test finished"); }
       if (!scanning_ && !scan_pending_ && !auto_conn_) holdRadio(false);
     }
   } else if (state_ == State::Connected && st != WL_CONNECTED) {
@@ -837,6 +889,48 @@ void WifiMgr::ipText(char* out, int n) const {
     return;
   }
   snprintf(out, n, "%s", WiFi.localIP().toString().c_str());
+}
+
+
+
+void WifiMgr::importWifiFile() {
+  const char* path = "/sd/dualmesh/wifi_import.txt";
+  FILE* f = fopen(path, "r");
+  if (!f) return;
+  char ssid[64] = {};
+  char pass[96] = {};
+  if (!fgets(ssid, sizeof(ssid), f)) { fclose(f); return; }
+  fgets(pass, sizeof(pass), f);
+  fclose(f);
+  auto trim = [](char* s) {
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = 0;
+  };
+  trim(ssid);
+  trim(pass);
+  if (!ssid[0]) return;
+  int i = findKnown(ssid);
+  if (i < 0 && n_known_ < kMaxKnown) i = n_known_++;
+  if (i < 0) i = kMaxKnown - 1;
+  copyStr(known_[i].ssid, sizeof(known_[i].ssid), ssid);
+  copyStr(known_[i].pass, sizeof(known_[i].pass), pass);
+  known_[i].hidden = false;
+  save();
+  if (remove(path) != 0) rename(path, "/sd/dualmesh/wifi_import.txt.done");
+  DLOG.printf("[WIFI] imported %s from wifi_import.txt (SSID length %u)\n", ssid, unsigned(strlen(ssid)));
+  connect(known_[i].ssid, known_[i].pass, false, false);
+}
+
+void WifiMgr::startMinimalTest() {
+  minimal_test_ = true;
+  DLOG.println("[WIFI] minimal test: plain WiFi.begin, LoRa task suspended, SD log writes and LVGL refresh paused");
+  logWifiHeap("minimal test start");
+  if (cur_ssid_[0]) connect(cur_ssid_, cur_pass_, false, false);
+  else if (n_known_) connect(known_[0].ssid, known_[0].pass, false, false);
+  else {
+    DLOG.println("[WIFI] minimal test: no network selected or saved");
+    minimal_test_ = false;
+  }
 }
 
 }  // namespace dm

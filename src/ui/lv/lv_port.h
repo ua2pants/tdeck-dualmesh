@@ -10,7 +10,9 @@ class StatusDisplay;
 namespace lvport {
 bool begin(StatusDisplay* d);  // can be called several times; true = ready
 bool ready();
-void handle();      // lv_timer_handler(): call often while LVGL owns the screen
+void handle();
+void setRefreshPaused(bool on);
+bool refreshPaused();      // lv_timer_handler(): call often while LVGL owns the screen
 void invalidate();  // redraw the whole screen
 }  // namespace lvport
 }  // namespace dm

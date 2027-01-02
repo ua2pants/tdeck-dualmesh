@@ -3,6 +3,16 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.3.0] - 2027-01-02
+
+### Removed
+- Follower alerts, the Detector screen, the detector Track screen, My Devices, the background detector, the follower banner, and the Settings entries for follower alerts, My Devices and the background detector are no longer built. Old settings keys are ignored. RF Scan stays. More now has Channels, Share Location, GPS & Compass, Tracks and RF Scan.
+
+### Added
+- Before connecting, the Wi-Fi screen shows password length and counts of letters, digits, symbols and capitals. The serial log prints the same counts, the SSID length, and the password as character classes only. The password itself is not printed.
+- If /sd/dualmesh/wifi_import.txt exists at boot or when the Wi-Fi screen opens, line 1 is the SSID and line 2 is the password. Only CR/LF are trimmed. The network is saved and joined, then the file is deleted or renamed to wifi_import.txt.done.
+- Settings > WiFi has Test connect (minimal). It suspends the LoRa radio task, pauses SD log writes and LVGL refresh, and starts one plain WiFi.begin with no ladder retries. The serial log records internal heap at each connect step and on Wi-Fi events. The password itself is never printed.
+
 ## [3.2.5] - 2027-01-02
 
 ### Fixed

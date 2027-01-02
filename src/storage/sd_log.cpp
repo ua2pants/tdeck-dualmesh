@@ -185,6 +185,7 @@ uint32_t SdLog::takeSlowestFlush(uint32_t& at_ms) {
 }
 
 void SdLog::flush(bool force) {
+  if (sd_writes_paused_) return;
   if (!sd_ok_ || !buf_) return;
   const uint32_t now = millis();
   if (!force && len_ < kFlushAt && now - last_flush_ms_ < kIntervalMs) return;

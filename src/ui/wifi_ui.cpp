@@ -24,6 +24,7 @@ void WifiUi::onOpen() {
   armed_ = -1;
   drawn_version_ = 0;
   // If the screen is opened with WiFi on, a scan starts at once.
+  if (wifi_) wifi_->importWifiFile();
   if (wifi_ && wifi_->enabled() && !wifi_->scanning()) wifi_->startScan();
 }
 
@@ -85,10 +86,11 @@ void WifiUi::view(PanelView& v, int rows) {
     snprintf(v.status, sizeof(v.status), "Connecting to %.28s (try %d/%d)", wifi_->ssid(),
              wifi_->connectTry(), wifi_->connectTries());
     v.status_fg = color::Yellow;
+    snprintf(v.status2, sizeof(v.status2), "%s", wifi_->passSummary());
   } else if (st == WS::Failed && wifi_->lastError()[0]) {
     snprintf(v.status, sizeof(v.status), "Error: %.50s", wifi_->ssid());
     v.status_fg = color::Red;
-    snprintf(v.status2, sizeof(v.status2), "%s", wifi_->lastError());
+    snprintf(v.status2, sizeof(v.status2), "%s", wifi_->passSummary()[0] ? wifi_->passSummary() : wifi_->lastError());
   } else {
     snprintf(v.status, sizeof(v.status), "WiFi: %s", wifi_->stateText());
     v.status_fg = st == WS::Off ? color::Gray : color::White;
@@ -204,7 +206,7 @@ void WifiUi::view(PanelView& v, int rows) {
     const size_t len = std::strlen(in_buf_);
     snprintf(v.input_text, sizeof(v.input_text), "%s_", len > 60 ? in_buf_ + (len - 60) : in_buf_);
   } else {
-    snprintf(v.hint, sizeof(v.hint), "Click: choose/connect   Backspace: forget or back");
+    snprintf(v.hint, sizeof(v.hint), "Import: /dualmesh/wifi_import.txt  line1 SSID, line2 password");
   }
   return;
 }

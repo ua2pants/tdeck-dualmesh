@@ -44,6 +44,8 @@ class SdLog : public Print {
   void begin(bool sd_ok);
   // Writes the buffer to SD if interval_ms has passed, or force.
   void flush(bool force = false);
+  void setSdWritesPaused(bool on) { sd_writes_paused_ = on; }
+  bool sdWritesPaused() const { return sd_writes_paused_; }
   bool active() const { return sd_ok_; }
   // Sends the log files raw over Serial (for tools/fetch_logs.py and the bug report page):
   // "=== DMLOG-FILE <name> <bytes> ===" + contents for each, at the end "=== DMLOG-END <n> files ===".
@@ -76,6 +78,7 @@ class SdLog : public Print {
   uint8_t* buf_ = nullptr;
   size_t head_ = 0, len_ = 0;  // ringbuffer
   bool line_start_ = true;
+  bool sd_writes_paused_ = false;
   bool sd_ok_ = false;
   volatile bool debug_ = false;
   volatile bool mute_serial_ = false;  // under dumpToSerial()

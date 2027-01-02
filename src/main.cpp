@@ -8,6 +8,7 @@
 #include <new>
 
 #include "storage/sd_log.h"
+#include "ui/lv/lv_port.h"
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_sleep.h"
@@ -2129,6 +2130,19 @@ static const char* onMenuAction(const char* key) {
     g_ui.openPanel(&g_wifi_ui);
     return nullptr;
   }
+  if (strcmp(key, ">wifi_min") == 0) {
+    if (g_radio_task) vTaskSuspend(g_radio_task);
+    dm::DLOG.setSdWritesPaused(true);
+    dm::lvport::setRefreshPaused(true);
+    g_wifi.startMinimalTest();
+    if (!g_wifi.minimalTest()) {
+      dm::DLOG.setSdWritesPaused(false);
+      dm::lvport::setRefreshPaused(false);
+      if (g_radio_task) vTaskResume(g_radio_task);
+    }
+    g_ui.openPanel(&g_wifi_ui);
+    return nullptr;
+  }
   if (strcmp(key, ">profile_export") == 0 || strcmp(key, ">profile_import") == 0) {
     if (key[9] == 'i') g_profile_ui.openImport();
     else g_profile_ui.openExport();
@@ -2683,7 +2697,7 @@ static void onMenuSaved(bool restart) {
   g_ui.applySettings(uiSettingsFromStore());
   g_msgs.setDayLimits(g_store.getInt("msgs_days_channel", 0), g_store.getInt("msgs_days_dm", 0));
   g_track.setFilter(int(g_store.getInt("track_interval_s", 5)), int(g_store.getInt("track_min_m", 10)));
-  g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
+  (void)0;
   advertsReschedule();
   if (dm::DLOG.debug() != (g_store.getInt("debug_log", 0) != 0)) {
     dm::DLOG.setDebug(g_store.getInt("debug_log", 0) != 0);
@@ -2887,23 +2901,20 @@ static void startNets() {
     else fc.send_to = dm::FollowerSendPublic;
     return fc;
   };
-  g_det_mgr.begin(&g_gps, &g_store, pauseNetForDet, resumeNetForDet);
+  // v3.3.0: detector/follower removed; do not start it.
   // v3.2.1: the WiFi screen's scan/connect gets exclusive use of the 2.4 GHz radio.
-  g_det_mgr.setWifiWantedFn([]() { return g_wifi.enabled(); });
   g_wifi.setRadioHoldFn([](bool hold) {
-    g_det_mgr.setRadioHold(hold);
     g_rf_scan.setWifiHold(hold);
     // Stop BLE advertising while the Wi-Fi screen owns the radio. Existing
     // phone connections stay up; coexistence prefers Wi-Fi during connect.
     g_ble.setAdvertisingPaused(hold);
     g_mt_ble.setPaused(hold);
   });
-  g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
-  g_det_mgr.setFollowerConfig(loadFollowerCfg());
+  (void)0;
 
   dm::AppUi::V2Callbacks v2{};
   v2.rf_scan = &g_rf_scan;
-  v2.det_mgr = &g_det_mgr;
+  v2.det_mgr = nullptr;  // v3.3.0 detector removed
   v2.save_follower_cfg = [](const dm::FollowerConfig& fc) {
     g_store.setInt("follower_enabled", fc.enabled ? 1 : 0);
     g_store.setInt("follower_sens", fc.sensitivity);
@@ -3845,6 +3856,15 @@ void loop() {
     printStats();
   }
   g_wifi.tick();
+  static bool min_was = false;
+  if (g_wifi.minimalTest()) min_was = true;
+  else if (min_was) {
+    min_was = false;
+    dm::DLOG.setSdWritesPaused(false);
+    dm::lvport::setRefreshPaused(false);
+    if (g_radio_task) vTaskResume(g_radio_task);
+    dm::DLOG.println("[WIFI] minimal test: LoRa, SD log and LVGL resumed");
+  }
   g_mqtt.tick(g_wifi.state() == WifiMgr::State::Connected);
   g_mt_node.tick(millis());
   if (g_nets_started) {
@@ -3877,7 +3897,6 @@ void loop() {
   if (g_disp_ok) g_ui.tick();
   g_tile_dl.tick();  // draws only what changed
   g_rf_scan.tickWifi();
-  g_det_mgr.tick();
   dm::DLOG.flush();             // at most every 30 s (or at 16 KB)
   if (g_dl_test) {  // monitor G
     char m[80];

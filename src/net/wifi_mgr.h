@@ -76,6 +76,10 @@ class WifiMgr {
   // Connect (and remember the network if remember - but only when the connection has succeeded).
   // hidden = the network does not broadcast its SSID.
   void connect(const char* ssid, const char* pass, bool hidden, bool remember);
+  const char* passSummary() const { return pass_summary_; }
+  void importWifiFile();
+  void startMinimalTest();
+  bool minimalTest() const { return minimal_test_; }
   void disconnect();
   bool forget(const char* ssid);
   int knownCount() const { return n_known_; }
@@ -109,6 +113,8 @@ class WifiMgr {
   void applyStaSecurity();
   void startStaConnect();
   char cur_pass_[65] = "";
+  char pass_summary_[96] = "";
+  bool minimal_test_ = false;
   
   bool hs_retried_ = false;
   wifiladder::Ladder ladder_;

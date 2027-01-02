@@ -2756,7 +2756,7 @@ void AppUi::leaveV2Screen(Screen old_scr, Screen new_scr) {
 }
 
 void AppUi::openMoreTile(int idx) {
-  more_sel_ = (idx >= 0 && idx < 6) ? idx : 0;
+  more_sel_ = (idx >= 0 && idx < 5) ? idx : 0;
   switch (more_sel_) {
     case 0:  // Channels
       switchTo(ScrChannels);
@@ -2778,9 +2778,6 @@ void AppUi::openMoreTile(int idx) {
       break;
     case 4:  // RF Scan
       openRfScan(0);
-      break;
-    case 5:  // Detector
-      openDetector();
       break;
   }
 }
@@ -3337,7 +3334,7 @@ void AppUi::handleV2Key(char c) {
     return;
   }
   if (scr_ == ScrMore) {
-    if (c >= '1' && c <= '6') { openMoreTile(c - '1'); return; }
+    if (c >= '1' && c <= '5') { openMoreTile(c - '1'); return; }
     if (c == '\r' || c == '\n' || c == ' ') { openMoreTile(more_sel_); return; }
   } else if (scr_ == ScrDetector) {
     if (c == 't' || c == 'T' || c == '\r' || c == '\n') {
@@ -3385,6 +3382,7 @@ void AppUi::handleV2Trackball(int sx, int sy, bool click) {
     if (sx != 0) col = (col + (sx > 0 ? 1 : 2)) % 3;
     if (sy != 0) row = (row + (sy > 0 ? 1 : 1)) % 2;
     more_sel_ = row * 3 + col;
+    if (more_sel_ > 4) more_sel_ = 4;
     if (click) openMoreTile(more_sel_);
   } else if (scr_ == ScrGpsCompass || scr_ == ScrDeviceStatus) {
     if (click) handleV2Key(0x08);

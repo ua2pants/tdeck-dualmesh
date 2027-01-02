@@ -52,8 +52,12 @@ bool begin(StatusDisplay* d) {
 
 bool ready() { return g_ready; }
 
+static bool g_refresh_paused = false;
+void setRefreshPaused(bool on) { g_refresh_paused = on; }
+bool refreshPaused() { return g_refresh_paused; }
+
 void handle() {
-  if (g_ready) lv_timer_handler();
+  if (g_ready && !g_refresh_paused) lv_timer_handler();
 }
 
 void invalidate() {

@@ -308,8 +308,8 @@ void MoreScreen::build(lv_obj_t* parent) {
   makeBtn(root_, 207, 3, 106, 35, "Home", false, false, 14);
 
   static const char* kNames[6] = {
-      "Channels", "Share\nLocation", "GPS &\nCompass", "Tracks", "RF Scan", "Detector"};
-  for (int i = 0; i < 6; ++i) {
+      "Channels", "Share\nLocation", "GPS &\nCompass", "Tracks", "RF Scan"};
+  for (int i = 0; i < 5; ++i) {
     const int x = 7 + (i % 3) * 104, y = 47 + (i / 3) * 94;
     lv_obj_t* t = makeRect(root_, x, y, 98, 86, kTile, 10);
     setBorder(t, kBorder, 1);
@@ -333,7 +333,7 @@ void MoreScreen::setVisible(bool v) {
 }
 
 void MoreScreen::setSelected(int idx) {
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 5; ++i) {
     const bool f = (i == idx);
     lv_obj_set_style_bg_color(tiles_[i], hex(f ? 0x223449 : kTile), 0);
     setBorder(tiles_[i], f ? kBlue : kBorder, f ? 3 : 1);
@@ -343,7 +343,7 @@ void MoreScreen::setSelected(int idx) {
 
 int MoreScreen::hitTest(int x, int y) const {
   if (y < 42 && x >= 195) return 100;
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 5; ++i) {
     const int tx = 7 + (i % 3) * 104, ty = 47 + (i / 3) * 94;
     if (x >= tx && x < tx + 98 && y >= ty && y < ty + 86) return i;
   }
