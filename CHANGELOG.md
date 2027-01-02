@@ -3,6 +3,20 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [3.2.1] - 2027-01-02
+
+### Fixed
+- **Wi-Fi network scan showed no networks**: the Wi-Fi screen, the detector/follower background scan (on by default in v3.2.0 because Follower alerts are enabled by default) and the RF Scan Wi-Fi tab share one async Wi-Fi scan. If another scan was already running, the Wi-Fi screen treated "scan running" as "my scan started", and when the detector collected and deleted that scan's results the Wi-Fi screen saw a failure (-2) and showed an empty list. The detector could also adopt the Wi-Fi screen's own scan and delete its results.
+- While the Wi-Fi screen scans or connects, it now has exclusive use of the 2.4 GHz radio: detector/follower Wi-Fi sniffing (promiscuous mode), detector Wi-Fi and BLE scans, and RF Scan Wi-Fi scans are paused, then resumed.
+- A scan that cannot start or fails is retried (up to 3 attempts) and has a 15 s timeout; failures now show "Scan failed. Click Scan to retry." instead of an empty list.
+- Stopping the detector no longer switches off Wi-Fi that the user turned on.
+
+### Changed
+- Results are sorted strongest first; hidden networks are listed as "(hidden) xx:xx:xx" and ask for the network name when selected.
+- When nothing is found the screen says "No 2.4 GHz networks found" and notes that 5 GHz-only networks cannot be seen.
+- "Connect to hidden network ..." is now "Enter network name manually ..." (keyboard entry of any network name).
+- Wi-Fi country set to US (channels 1-11). Connecting accepts WPA/WPA2/WPA3, uses PMF capable but not required, SAE hunt-and-peck and hash-to-element, and scans all channels when connecting (Starlink 2.4 GHz, WPA2/WPA3 mixed or WPA3).
+
 ## [3.2.0] - 2027-01-02
 
 ### Added

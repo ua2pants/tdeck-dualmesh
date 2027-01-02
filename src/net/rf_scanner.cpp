@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <cstring>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -100,8 +101,19 @@ void RfScanner::stopWifi() {
   DLOG.println("[RFSCAN] Wi-Fi 2.4 GHz scan stopped");
 }
 
+void RfScanner::setWifiHold(bool hold) {
+  if (hold == wifi_hold_) return;
+  wifi_hold_ = hold;
+  if (hold && wifi_scanning_) {
+    esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    wifi_scanning_ = false;
+  }
+  if (!hold) wifi_next_ms_ = millis() + 1500;
+}
+
 void RfScanner::tickWifi() {
-  if (!wifi_active_ || paused_) return;
+  if (!wifi_active_ || paused_ || wifi_hold_) return;
   const uint32_t now = millis();
   if (wifi_scanning_) {
     const int n = WiFi.scanComplete();

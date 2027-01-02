@@ -10,6 +10,7 @@
 #include <lvgl.h>  // LV_SYMBOL_OK
 
 #include "net/wifi_mgr.h"
+#include "wifi_scan_logic.h"
 #include "ui/status_display.h"
 #include "util/wall_clock.h"
 
@@ -44,6 +45,10 @@ int WifiUi::collect(Item* out) const {
   if (!wifi_ || !wifi_->enabled()) return n;
   out[n++] = {Scan, 0};
   out[n++] = {Hidden, 0};
+  if (!wifi_->scanning() && wifi_->scanAttempted() &&
+      (wifi_->lastScanResult() == WifiMgr::ScanResult::Failed ||
+       wifi_->lastScanResult() == WifiMgr::ScanResult::Empty))
+    out[n++] = {ScanMsg, 0};
   for (int i = 0; i < wifi_->netCount() && n < kMaxItems; ++i) out[n++] = {Seen, i};
   // Saved networks that are not in the scan (e.g. hidden or out of range).
   for (int k = 0; k < wifi_->knownCount() && n < kMaxItems; ++k) {
@@ -56,7 +61,7 @@ int WifiUi::collect(Item* out) const {
 }
 
 const char* WifiUi::itemSsid(const Item& it) const {
-  if (it.type == Seen) return wifi_->net(it.idx).ssid;
+  if (it.type == Seen) return wifi_->net(it.idx).hidden_ap ? "" : wifi_->net(it.idx).ssid;
   if (it.type == KnownOnly) return wifi_->known(it.idx).ssid;
   return "";
 }
@@ -86,6 +91,10 @@ void WifiUi::view(PanelView& v, int rows) {
     snprintf(v.status, sizeof(v.status), "WiFi: %s", wifi_->stateText());
     v.status_fg = st == WS::Off ? color::Gray : color::White;
     if (wifi_->scanning()) snprintf(v.status2, sizeof(v.status2), "Scanning ...");
+    else if (wifi_->scanAttempted() && wifi_->lastScanResult() == WifiMgr::ScanResult::Failed)
+      snprintf(v.status2, sizeof(v.status2), "Scan failed. Click Scan to retry.");
+    else if (wifi_->scanAttempted() && wifi_->lastScanResult() == WifiMgr::ScanResult::Empty)
+      snprintf(v.status2, sizeof(v.status2), "No 2.4 GHz networks found");
   }
   char hm[8];
   wallclock::formatHm(wallclock::now(), hm, sizeof(hm));
@@ -122,12 +131,29 @@ void WifiUi::view(PanelView& v, int rows) {
         snprintf(w.value, sizeof(w.value), "%s", wifi_->scanning() ? "scanning ..." : "");
         break;
       case Hidden:
-        snprintf(w.label, sizeof(w.label), "Connect to hidden network ...");
+        snprintf(w.label, sizeof(w.label), "Enter network name manually ...");
+        w.value[0] = 0;
         break;
+      case ScanMsg: {
+        const bool failed = wifi_->lastScanResult() == WifiMgr::ScanResult::Failed;
+        snprintf(w.label, sizeof(w.label), "%s", failed ? "Scan failed - click to retry" : "No networks found - click to retry");
+        w.value[0] = 0;  // rows are reused between redraws: clear a stale value
+        w.fg = failed ? color::Red : color::Yellow;
+        break;
+      }
       case Seen: {
         const WifiMgr::Net& e = wifi_->net(it.idx);
-        const bool cur = st == WS::Connected && std::strcmp(e.ssid, wifi_->ssid()) == 0;
-        snprintf(w.label, sizeof(w.label), "%s%.32s", cur ? LV_SYMBOL_OK " " : "", e.ssid);
+        const bool cur = st == WS::Connected && e.ssid[0] && std::strcmp(e.ssid, wifi_->ssid()) == 0;
+        if (e.hidden_ap) {
+          wifiscan::Ap a{};
+          a.hidden = true;
+          std::memcpy(a.bssid, e.bssid, 6);
+          char lab[40];
+          wifiscan::apLabel(a, lab, sizeof(lab));
+          snprintf(w.label, sizeof(w.label), "%s", lab);
+        } else {
+          snprintf(w.label, sizeof(w.label), "%s%.32s", cur ? LV_SYMBOL_OK " " : "", e.ssid);
+        }
         snprintf(w.value, sizeof(w.value), "%s%d dBm  %s", e.known ? "saved" : "", int(e.rssi),
                  e.secure ? "locked" : "open");
         w.fg = cur ? color::Green : (e.known ? color::Yellow : color::White);
@@ -157,7 +183,11 @@ void WifiUi::view(PanelView& v, int rows) {
              armed_kind_ == 1 ? "Click again to disconnect" : "Backspace again to forget the network");
     v.note_fg = color::Yellow;
   } else if (input_ == 1) {
-    snprintf(v.note, sizeof(v.note), "Name (SSID) of the hidden network:");
+    snprintf(v.note, sizeof(v.note), "Network name (SSID), hidden networks too:");
+    v.note_fg = color::Yellow;
+  } else if (!input_ && wifi_->enabled() && !wifi_->scanning() && wifi_->scanAttempted() &&
+             wifi_->lastScanResult() == WifiMgr::ScanResult::Empty) {
+    snprintf(v.note, sizeof(v.note), "2.4 GHz only (5 GHz not seen). Enter name manually.");
     v.note_fg = color::Yellow;
   } else if (input_ == 2) {
     snprintf(v.note, sizeof(v.note), "Password for %.40s:", in_ssid_);
@@ -196,6 +226,7 @@ void WifiUi::activate(const Item& it) {
       note(wifi_->enabled() ? "WiFi turned on" : "WiFi turned off");
       return;
     case Scan:
+    case ScanMsg:
       wifi_->startScan();
       return;
     case Hidden:
@@ -205,6 +236,13 @@ void WifiUi::activate(const Item& it) {
       return;
     case Seen:
     case KnownOnly: {
+      if (it.type == Seen && wifi_->net(it.idx).hidden_ap) {
+        // Hidden AP: ask for its name, then the password.
+        input_ = 1;
+        input_hidden_ = true;
+        in_buf_[0] = 0;
+        return;
+      }
       const char* ssid = itemSsid(it);
       const bool cur = wifi_->state() == WifiMgr::State::Connected && std::strcmp(ssid, wifi_->ssid()) == 0;
       const int sel = sel_;

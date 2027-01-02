@@ -41,6 +41,15 @@ class DetectorMgr {
   LearnSession& learn() { return learn_; }
   const LearnSession& learn() const { return learn_; }
 
+  // Wi-Fi radio hold: while the WiFi screen scans or connects, the detector stops its
+  // own Wi-Fi scans, turns promiscuous (sniffer) mode off and pauses BLE scans, so the
+  // user scan has the 2.4 GHz radio to itself. Released afterwards.
+  void setRadioHold(bool hold);
+  bool radioHold() const { return radio_hold_; }
+  // Lets the detector know whether the WiFi manager wants Wi-Fi on, so stopping the
+  // detector never switches off Wi-Fi that the user turned on.
+  void setWifiWantedFn(bool (*fn)()) { wifi_wanted_fn_ = fn; }
+
   // Foreground screen open/close (Detector, Track, or Learn screen)
   void setForeground(bool open);
   bool scanning() const { return running_; }
@@ -94,6 +103,8 @@ class DetectorMgr {
   bool running_ = false;
   bool ble_inited_here_ = false;
   bool wifi_was_off_ = false;
+  bool radio_hold_ = false;
+  bool (*wifi_wanted_fn_)() = nullptr;
   bool ble_busy_ = false;
   bool wifi_busy_ = false;
   uint32_t next_ble_ms_ = 0;

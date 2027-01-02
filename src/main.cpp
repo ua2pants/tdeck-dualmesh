@@ -2877,6 +2877,12 @@ static void startNets() {
     return fc;
   };
   g_det_mgr.begin(&g_gps, &g_store, pauseNetForDet, resumeNetForDet);
+  // v3.2.1: the WiFi screen's scan/connect gets exclusive use of the 2.4 GHz radio.
+  g_det_mgr.setWifiWantedFn([]() { return g_wifi.enabled(); });
+  g_wifi.setRadioHoldFn([](bool hold) {
+    g_det_mgr.setRadioHold(hold);
+    g_rf_scan.setWifiHold(hold);
+  });
   g_det_mgr.setBackgroundEnabled(g_store.getInt("detector_bg", 0) != 0);
   g_det_mgr.setFollowerConfig(loadFollowerCfg());
 

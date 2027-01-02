@@ -33,7 +33,10 @@ class WifiMgr {
     uint8_t channel;
     bool secure;
     bool known;
+    bool hidden_ap = false;    // AP does not broadcast its name (ssid is empty)
+    uint8_t bssid[6] = {};
   };
+  enum class ScanResult : uint8_t { None, Ok, Empty, Failed };
   struct Known {
     char ssid[33];
     char pass[65];
@@ -48,7 +51,17 @@ class WifiMgr {
   void applySettings();  // wifi_ntp / ntp_server / timezone from settings.ini
 
   void startScan();
-  bool scanning() const { return scanning_; }
+  bool scanning() const { return scanning_ || scan_pending_; }
+  // Outcome of the latest user scan (for the WiFi screen messages).
+  ScanResult lastScanResult() const { return last_scan_; }
+  bool scanAttempted() const { return scan_attempted_; }
+  // The WiFi screen calls this when it closes: the detector / RF Scan get the radio back.
+  void releaseRadio();
+  // Called with true when a user scan or connect needs exclusive use of the 2.4 GHz radio,
+  // and false when it is released (main wires this to the detector and RF Scan).
+  using RadioHoldFn = void (*)(bool hold);
+  void setRadioHoldFn(RadioHoldFn fn) { hold_fn_ = fn; }
+  bool radioHeld() const { return radio_held_; }
   int netCount() const { return n_nets_; }
   const Net& net(int i) const { return nets_[i]; }
   uint32_t version() const { return version_; }  // changes on a new scan/status
@@ -83,6 +96,19 @@ class WifiMgr {
   bool save();
   bool autoConnect();  // false = no saved network to try
   void startNtp();
+  void applyRadioDefaults();
+  void applyStaSecurity();
+  void holdRadio(bool hold);
+  bool tryStartScan();  // one attempt; false = could not start (retry later)
+  void finishScan(bool ok);
+  RadioHoldFn hold_fn_ = nullptr;
+  bool radio_held_ = false;
+  bool scan_pending_ = false;   // user asked for a scan, waiting to start / retrying
+  bool scan_user_ = false;      // the running scan was asked for by the user
+  int scan_attempts_ = 0;
+  uint32_t scan_retry_ms_ = 0;
+  ScanResult last_scan_ = ScanResult::None;
+  bool scan_attempted_ = false;
 
   SdStore* store_ = nullptr;
   bool enabled_ = false, ntp_on_ = true, ntp_started_ = false;

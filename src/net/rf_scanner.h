@@ -48,6 +48,8 @@ class RfScanner {
   void startWifi();
   void stopWifi();
   void tickWifi();
+  // While the WiFi screen scans/connects, RF Scan's Wi-Fi scans are paused (v3.2.1).
+  void setWifiHold(bool hold);
   bool wifiActive() const { return wifi_active_; }
   uint8_t wifiChCount(int ch1_13) const {
     return (ch1_13 >= 1 && ch1_13 <= 13) ? wifi_cnt_[ch1_13 - 1] : 0;
@@ -76,6 +78,7 @@ class RfScanner {
 
   bool wifi_active_ = false;
   bool wifi_scanning_ = false;
+  bool wifi_hold_ = false;
   bool wifi_was_off_ = false;
   uint32_t wifi_next_ms_ = 0;
   uint8_t wifi_cnt_[13] = {};

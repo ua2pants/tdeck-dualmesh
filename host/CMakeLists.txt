@@ -18,3 +18,4 @@ add_executable(test_i18n tests/test_i18n.cpp ../lib/dualmesh/src/i18n.cpp)
 add_executable(test_family tests/test_family.cpp ../lib/dualmesh/src/family.cpp)
 
 add_executable(test_detector tests/test_detector.cpp ../lib/dualmesh/src/detector_sig.cpp ../lib/dualmesh/src/detector_logic.cpp)
+add_executable(test_wifi_scan tests/test_wifi_scan.cpp)

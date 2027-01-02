@@ -194,14 +194,15 @@ void DetectorMgr::startHardwareScan() {
   next_ble_ms_ = 0;
 
   wifi_was_off_ = (WiFi.getMode() == WIFI_OFF);
-  if (wifi_was_off_) {
+  if (wifi_was_off_ && !radio_hold_) {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(false, false);
   }
   wifi_busy_ = false;
   next_wifi_ms_ = millis() + 400;
 
-  if (WiFi.status() != WL_CONNECTED) {
+  // Never turn promiscuous (sniffer) mode on while the WiFi screen owns the radio.
+  if (!radio_hold_ && WiFi.status() != WL_CONNECTED) {
     wifi_promiscuous_filter_t flt{};
     flt.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
     esp_wifi_set_promiscuous_filter(&flt);
@@ -229,11 +230,55 @@ void DetectorMgr::stopHardwareScan() {
     wifi_busy_ = false;
   }
   if (wifi_was_off_) {
-    WiFi.mode(WIFI_OFF);
+    // Do not switch Wi-Fi off if the user turned it on (WiFi screen) or it is connected,
+    // and never in the middle of a user scan/connect.
+    const bool user_wifi = wifi_wanted_fn_ && wifi_wanted_fn_();
+    if (!user_wifi && !radio_hold_ && WiFi.status() != WL_CONNECTED) WiFi.mode(WIFI_OFF);
     wifi_was_off_ = false;
   }
   if (resume_net_) resume_net_();
   DLOG.println("[DETECT] BLE + WiFi detector stopped (BLE/WiFi restored)");
+}
+
+
+void DetectorMgr::setRadioHold(bool hold) {
+  if (hold == radio_hold_) return;
+  radio_hold_ = hold;
+  if (!running_) return;
+  if (hold) {
+    if (wifi_busy_) {
+      esp_wifi_scan_stop();
+      WiFi.scanDelete();
+      wifi_busy_ = false;
+    }
+    if (g_promisc_on) {
+      esp_wifi_set_promiscuous(false);
+      g_promisc_on = false;
+    }
+    if (ble_busy_ && g_ble_scan) {
+      g_ble_scan->stop();
+      ble_busy_ = false;
+      g_ble_scan_done = false;
+    }
+    DLOG.println("[DETECT] radio held for the WiFi screen (WiFi/BLE scans paused, sniffer off)");
+  } else {
+    if (wifi_was_off_ && WiFi.getMode() == WIFI_OFF) {
+      WiFi.mode(WIFI_STA);
+      WiFi.disconnect(false, false);
+    }
+    if (!g_promisc_on && WiFi.status() != WL_CONNECTED && WiFi.getMode() != WIFI_OFF) {
+      wifi_promiscuous_filter_t flt{};
+      flt.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT;
+      esp_wifi_set_promiscuous_filter(&flt);
+      esp_wifi_set_promiscuous_rx_cb(wifiPromiscCb);
+      esp_wifi_set_promiscuous(true);
+      g_promisc_on = true;
+    }
+    const uint32_t now = millis();
+    next_wifi_ms_ = now + 3000u;
+    next_ble_ms_ = now + 1500u;
+    DLOG.println("[DETECT] radio released, detector scans resume");
+  }
 }
 
 void DetectorMgr::loadIgnores() {
@@ -464,6 +509,15 @@ void DetectorMgr::tick() {
   if (!running_) return;
 
   const bool fast = fg_open_ || tracking_ || (learn_.state() == LearnSession::Scanning);
+
+  // The WiFi screen owns the radio: no detector Wi-Fi or BLE scans until it is done.
+  if (radio_hold_) {
+    if (g_promisc_on) {
+      esp_wifi_set_promiscuous(false);
+      g_promisc_on = false;
+    }
+    return;
+  }
 
   // 1. Drain promiscuous Wi-Fi management frames
   while (g_prom_tail != g_prom_head) {

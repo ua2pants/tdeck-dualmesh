@@ -31,7 +31,7 @@ class WifiUi : public Panel {
   bool needsRedraw() const override;
 
  private:
-  enum ItemType : uint8_t { Toggle, Scan, Hidden, Seen, KnownOnly };
+  enum ItemType : uint8_t { Toggle, Scan, Hidden, Seen, KnownOnly, ScanMsg };
   struct Item {
     ItemType type;
     int idx;

@@ -4,6 +4,9 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_sntp.h>
+#include <esp_wifi.h>
+
+#include "wifi_scan_logic.h"
 
 #include <cstdio>
 #include <cstring>
@@ -71,6 +74,7 @@ void WifiMgr::setEnabled(bool on, bool persist) {
   if (on) {
     WiFi.setHostname("task-deck");
     WiFi.mode(WIFI_STA);
+    applyRadioDefaults();
     state_ = State::Idle;
     // First auto attempt in 3 s (right after WIFI_STA a scan fails with -2).
     auto_left_ = kAutoTries;
@@ -87,8 +91,11 @@ void WifiMgr::setEnabled(bool on, bool persist) {
     WiFi.mode(WIFI_OFF);
     state_ = State::Off;
     scanning_ = false;
+    scan_pending_ = false;
+    scan_user_ = false;
     n_nets_ = 0;
     cur_ssid_[0] = 0;
+    holdRadio(false);
     DLOG.println("[WIFI] turned off");
   }
   ++version_;
@@ -149,22 +156,125 @@ bool WifiMgr::forget(const char* ssid) {
 }
 
 // --- scan / forbind -------------------------------------------------------
-void WifiMgr::startScan() {
-  if (!enabled_ || scanning_) return;
-  // Asynchronous, with hidden networks (shown without a name and left out).
-  // 500 ms per channel gives an Arduino timeout of 10 s (300 ms -> 6 s was too short here).
-  if (WiFi.scanNetworks(true, false, false, 500) == WIFI_SCAN_FAILED) {
-    DLOG.println("[WIFI] scan could not start");
-    return;
+
+// v3.2.1: US regulatory domain (channels 1-11) and Starlink-friendly WPA2/WPA3 settings.
+void WifiMgr::applyRadioDefaults() {
+  wifi_country_t c{};
+  std::memcpy(c.cc, "US", 3);
+  c.schan = 1;
+  c.nchan = 11;
+  c.max_tx_power = 78;
+  c.policy = WIFI_COUNTRY_POLICY_MANUAL;
+  const esp_err_t e = esp_wifi_set_country(&c);
+  // Accept WPA/WPA2/WPA3 (threshold is a minimum; WPA3 and WPA2/WPA3 mixed are above WPA2).
+  WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
+  // Scan every channel when connecting, so a network on any channel 1-11 is found.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  DLOG.printf("[WIFI] country US (channels 1-11), WPA/WPA2/WPA3 allowed (country set: %s)\n",
+              e == ESP_OK ? "ok" : esp_err_to_name(e));
+}
+
+
+// WPA3-SAE / WPA2-WPA3 mixed (e.g. Starlink): PMF capable but not required, both SAE
+// password-element methods, no RSSI threshold, minimum security WPA (so WPA2, WPA3 and
+// mixed modes are all accepted), all-channel scan when connecting.
+void WifiMgr::applyStaSecurity() {
+  const wifi_mode_t m = WiFi.getMode();
+  if (m != WIFI_STA && m != WIFI_AP_STA) WiFi.mode(WIFI_STA);
+  wifi_config_t cfg{};
+  if (esp_wifi_get_config(WIFI_IF_STA, &cfg) != ESP_OK) return;
+  cfg.sta.pmf_cfg.capable = true;
+  cfg.sta.pmf_cfg.required = false;
+  cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+  cfg.sta.threshold.rssi = -127;
+  cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  esp_wifi_set_config(WIFI_IF_STA, &cfg);
+}
+
+void WifiMgr::holdRadio(bool hold) {
+  if (hold == radio_held_) return;
+  radio_held_ = hold;
+  if (hold_fn_) hold_fn_(hold);
+}
+
+void WifiMgr::releaseRadio() {
+  if (state_ == State::Connecting) return;  // released when the connection finishes
+  holdRadio(false);
+}
+
+// One attempt to start the user scan. The radio is already held.
+bool WifiMgr::tryStartScan() {
+  // Make sure the station is on (scan needs STA mode).
+  const wifi_mode_t m = WiFi.getMode();
+  if (m != WIFI_STA && m != WIFI_AP_STA) {
+    WiFi.mode(WIFI_STA);
+    return false;  // give the driver a moment; retry shortly
+  }
+  // Sniffer mode left on by anything else would keep the radio on one channel.
+  bool promisc = false;
+  if (esp_wifi_get_promiscuous(&promisc) == ESP_OK && promisc) {
+    esp_wifi_set_promiscuous(false);
+    DLOG.println("[WIFI] promiscuous mode was on - turned off for the network scan");
+  }
+  const bool other_running = WiFi.scanComplete() == WIFI_SCAN_RUNNING;
+  if (other_running) {
+    // A scan from the detector or RF Scan is still running: stop it, retry shortly.
+    esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    return false;
+  }
+  WiFi.scanDelete();
+  // Async, active scan, hidden networks included (shown as "(hidden) ...").
+  // 500 ms per channel gives an Arduino timeout of 10 s.
+  const int ret = WiFi.scanNetworks(true, true, false, 500);
+  if (wifiscan::classifyStart(false, ret) != wifiscan::StartResult::Started) {
+    DLOG.printf("[WIFI] scan could not start (ret %d, status %d)\n", ret, int(WiFi.status()));
+    return false;
   }
   scanning_ = true;
   scan_start_ms_ = millis();
+  return true;
+}
+
+void WifiMgr::startScan() {
+  if (!enabled_) return;
+  if (scanning_ && !scan_pending_) return;
+  scan_user_ = true;
+  scan_attempted_ = true;
+  last_scan_ = ScanResult::None;
+  scan_attempts_ = 0;
+  holdRadio(true);
+  // A running auto-connect attempt blocks scanning (driver returns an error while connecting).
+  if (state_ == State::Connecting && auto_conn_) {
+    WiFi.disconnect(false);
+    state_ = State::Idle;
+    auto_conn_ = false;
+  }
+  ++scan_attempts_;
+  if (state_ != State::Connecting && tryStartScan()) {
+    scan_pending_ = false;
+  } else {
+    scan_pending_ = true;
+    scan_retry_ms_ = millis() + wifiscan::kRetryGapMs;
+  }
+  ++version_;
+}
+
+void WifiMgr::finishScan(bool ok) {
+  scanning_ = false;
+  if (scan_user_) {
+    scan_user_ = false;
+    last_scan_ = !ok ? ScanResult::Failed : (n_nets_ ? ScanResult::Ok : ScanResult::Empty);
+  }
+  // Give the radio back unless a connection is in progress.
+  if (state_ != State::Connecting && !scan_pending_) holdRadio(false);
   ++version_;
 }
 
 void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool remember) {
   if (!ssid || !*ssid) return;
   if (!enabled_) setEnabled(true, true);
+  holdRadio(true);  // exclusive radio while connecting
   // The network is saved only when the connection has succeeded (the user's requirement 17 Nov 2026): a wrong
   // password must not be saved, and an earlier saved, correct password is kept.
   pending_save_ = remember;
@@ -179,6 +289,9 @@ void WifiMgr::connect(const char* ssid, const char* pass, bool hidden, bool reme
   err_[0] = 0;
   g_reason = 0;
   g_associated = false;
+  // Apply WPA3 settings before connecting: changing the config after WiFi.begin() can
+  // interrupt the connection attempt.
+  applyStaSecurity();
   WiFi.begin(ssid, pass && *pass ? pass : nullptr);
   state_ = State::Connecting;
   connect_ms_ = millis();
@@ -287,44 +400,97 @@ void WifiMgr::startNtp() {
 void WifiMgr::tick() {
   if (!enabled_) return;
   const uint32_t now = millis();
+  // Pending user scan: retry starting it (radio busy, connecting, or just switched on).
+  if (scan_pending_ && int32_t(now - scan_retry_ms_) >= 0) {
+    if (state_ == State::Connecting && auto_conn_) {
+      WiFi.disconnect(false);
+      state_ = State::Idle;
+      auto_conn_ = false;
+    }
+    if (state_ == State::Connecting) {
+      scan_retry_ms_ = now + wifiscan::kRetryGapMs;  // wait for the user's connect attempt
+    } else {
+      ++scan_attempts_;
+      if (tryStartScan()) {
+        scan_pending_ = false;
+      } else if (!wifiscan::shouldRetry(scan_attempts_)) {
+        scan_pending_ = false;
+        n_nets_ = 0;
+        last_scan_ = ScanResult::Failed;
+        scan_user_ = false;
+        scan_for_auto_ = false;
+        if (state_ != State::Connecting) holdRadio(false);
+        DLOG.println("[WIFI] scan failed: could not start after retries");
+      } else {
+        scan_retry_ms_ = now + wifiscan::kRetryGapMs;
+      }
+    }
+    ++version_;
+  }
   if (scanning_) {
     const int n = WiFi.scanComplete();
-    if (n >= 0 || n == WIFI_SCAN_FAILED) {
-      scanning_ = false;
-      n_nets_ = 0;
-      for (int i = 0; i < n && n_nets_ < kMaxNets; ++i) {
-        const String s = WiFi.SSID(i);
-        if (!s.length()) continue;
-        // The same name from several access points: keep the strongest.
-        int dup = -1;
-        for (int k = 0; k < n_nets_; ++k)
-          if (std::strcmp(nets_[k].ssid, s.c_str()) == 0) dup = k;
-        Net& e = dup >= 0 ? nets_[dup] : nets_[n_nets_];
-        if (dup >= 0 && e.rssi >= WiFi.RSSI(i)) continue;
-        copyStr(e.ssid, sizeof(e.ssid), s.c_str());
-        e.rssi = int8_t(WiFi.RSSI(i));
-        e.channel = uint8_t(WiFi.channel(i));
-        e.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
-        e.known = findKnown(e.ssid) >= 0;
-        if (dup < 0) ++n_nets_;
-      }
-      // Strongest first.
-      for (int a = 0; a < n_nets_; ++a)
-        for (int b = a + 1; b < n_nets_; ++b)
-          if (nets_[b].rssi > nets_[a].rssi) {
-            const Net t = nets_[a];
-            nets_[a] = nets_[b];
-            nets_[b] = t;
-          }
+    const wifiscan::Poll p = wifiscan::classifyPoll(n);
+    const bool timed_out = scan_user_ && (now - scan_start_ms_) > wifiscan::kScanTimeoutMs;
+    if (p == wifiscan::Poll::Running && timed_out) {
+      esp_wifi_scan_stop();
       WiFi.scanDelete();
-      ++version_;
-      DLOG.dbg("[WIFI] scan: %d networks (%s, %lu ms)\n", n_nets_, n < 0 ? "ERROR/timeout" : "ok",
-                  (unsigned long)(millis() - scan_start_ms_));
-      if (scan_for_auto_) {
+      n_nets_ = 0;
+      DLOG.println("[WIFI] scan timed out");
+      const bool user = scan_user_;
+      finishScan(false);
+      if (!user && scan_for_auto_) {
         scan_for_auto_ = false;
-        if (n == WIFI_SCAN_FAILED) autoFailed("scan failed");
-        else if ((state_ == State::Idle || state_ == State::Failed) && !autoConnect())
-          autoFailed("no saved network nearby");
+        autoFailed("scan timed out");
+      }
+    } else if (p != wifiscan::Poll::Running) {
+      const bool failed = p == wifiscan::Poll::Failed;
+      if (failed && scan_user_ && wifiscan::shouldRetry(scan_attempts_)) {
+        // Failed user scan: try again instead of showing an empty list.
+        scanning_ = false;
+        WiFi.scanDelete();
+        scan_pending_ = true;
+        scan_retry_ms_ = now + wifiscan::kRetryGapMs;
+        ++version_;
+        DLOG.printf("[WIFI] scan failed (ret %d), retrying (%d of %d)\n", n, scan_attempts_,
+                    wifiscan::kMaxAttempts);
+      } else {
+        static wifiscan::Ap tmp[kMaxNets];
+        int nt = 0;
+        for (int i = 0; i < n && !failed; ++i) {
+          wifiscan::Ap e{};
+          const String ss = WiFi.SSID(i);
+          snprintf(e.ssid, sizeof(e.ssid), "%s", ss.c_str());
+          const uint8_t* bs = WiFi.BSSID(i);
+          if (bs) std::memcpy(e.bssid, bs, 6);
+          e.rssi = int8_t(WiFi.RSSI(i));
+          e.channel = uint8_t(WiFi.channel(i));
+          e.secure = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+          nt = wifiscan::insertAp(tmp, nt, kMaxNets, e);
+        }
+        if (!failed || scan_user_) {
+          n_nets_ = 0;
+          for (int i = 0; i < nt; ++i) {
+            Net& e = nets_[n_nets_++];
+            copyStr(e.ssid, sizeof(e.ssid), tmp[i].ssid);
+            std::memcpy(e.bssid, tmp[i].bssid, 6);
+            e.hidden_ap = tmp[i].hidden;
+            e.rssi = tmp[i].rssi;
+            e.channel = tmp[i].channel;
+            e.secure = tmp[i].secure;
+            e.known = !e.hidden_ap && findKnown(e.ssid) >= 0;
+          }
+        }
+        WiFi.scanDelete();
+        DLOG.printf("[WIFI] scan: %d networks (%s, %lu ms)\n", n_nets_, failed ? "ERROR/timeout" : "ok",
+                    (unsigned long)(millis() - scan_start_ms_));
+        const bool auto_scan = scan_for_auto_;
+        finishScan(!failed);
+        if (auto_scan) {
+          scan_for_auto_ = false;
+          if (failed) autoFailed("scan failed");
+          else if ((state_ == State::Idle || state_ == State::Failed) && !autoConnect())
+            autoFailed("no saved network nearby");
+        }
       }
     }
   }
@@ -342,6 +508,7 @@ void WifiMgr::tick() {
                   WiFi.localIP().toString().c_str(), int(WiFi.RSSI()));
       memLog("WiFi connected");
       if (ntp_on_) startNtp();
+      if (!scanning_ && !scan_pending_) holdRadio(false);
     } else if (int32_t(millis() - connect_ms_) > int32_t(kConnectTimeoutMs) || st == WL_CONNECT_FAILED) {
       // (fresh clock: connect() may have stamped connect_ms_ after `now` in this call)
       failReason(err_, sizeof(err_));
@@ -354,6 +521,7 @@ void WifiMgr::tick() {
       state_ = State::Failed;
       ++version_;
       if (auto_conn_) autoFailed("could not connect");
+      if (!scanning_ && !scan_pending_ && !auto_conn_) holdRadio(false);
     }
   } else if (state_ == State::Connected && st != WL_CONNECTED) {
     DLOG.printf("[WIFI] the connection to \"%s\" is lost (reason %u)\n", cur_ssid_, unsigned(g_reason));
